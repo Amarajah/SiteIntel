@@ -1,0 +1,63 @@
+# Git
+.git
+.gitignore
+
+# Environment
+.env
+.env.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+*.egg-info/
+dist/
+build/
+*.log
+
+# Django
+db.sqlite3
+media/
+staticfiles/
+
+# Node
+node_modules/
+.next/
+npm-debug.log*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+docker/
+!docker/dockerfiles/
+
+# Test files
+**/test_*.py
+**/*_test.py
+
+**/node_modules
+**/__pycache__
+**/.next
+**/dist
+**/.git
+**/.env
+**/.env.*
+**/data/envs
+**/data/static
+**/data/media
+**/data/postgres
+backend/.venv
+.DS_Store

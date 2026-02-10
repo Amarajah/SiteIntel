@@ -1,0 +1,136 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:18-bookworm
+    container_name: siteintel_db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - siteintel_network
+    restart: unless-stopped
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: siteintel_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - siteintel_network
+    restart: unless-stopped
+
+  # Django Backend
+  django:
+    build:
+      context: ..
+      dockerfile: docker/dockerfiles/django.dockerfile
+    container_name: siteintel_django
+    command: >
+      sh -c "python manage.py migrate &&
+            uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ../backend/django:/app
+    ports:
+      - "${DJANGO_PORT}:8000"
+    env_file:
+      - ../.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - siteintel_network
+    restart: unless-stopped
+
+  # FastAPI Backend
+  fastapi:
+    build:
+      context: ..
+      dockerfile: docker/dockerfiles/fastapi.dockerfile
+    container_name: siteintel_fastapi
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+    volumes:
+      - ../backend/fastapi:/app
+    ports:
+      - "${FASTAPI_PORT}:8001"
+    env_file:
+      - ../.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - siteintel_network
+    restart: unless-stopped
+
+  # Celery Worker
+  celery:
+    build:
+      context: ..
+      dockerfile: docker/dockerfiles/celery.dockerfile
+    container_name: siteintel_celery
+    command: celery -A config.celery:app worker --loglevel=info
+    volumes:
+      - ../backend/django:/app
+    env_file:
+      - ../.env
+    depends_on:
+      - postgres
+      - redis
+      - django
+    networks:
+      - siteintel_network
+    restart: unless-stopped
+
+  # Next.js Frontend
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/dockerfiles/frontend.dockerfile
+    container_name: siteintel_frontend
+    command: pnpm dev --hostname 0.0.0.0
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+      - /app/.next
+    ports:
+      - "${FRONTEND_PORT}:3000"
+    environment:
+      - NEXT_PUBLIC_DJANGO_API=${NEXT_PUBLIC_DJANGO_API}
+      - NEXT_PUBLIC_FASTAPI=${NEXT_PUBLIC_FASTAPI}
+    depends_on:
+      - django
+      - fastapi
+    networks:
+      - siteintel_network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  siteintel_network:
+    driver: bridge
