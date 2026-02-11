@@ -1,20 +1,20 @@
 import os
 from celery import Celery
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+# 1. Set to the default Django settings module for the 'celery' program.
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
-app = Celery("config")
+app = Celery('siteintel')
 
-# 1. Force Celery to import the tasks file directly
-app.conf.update(
-    imports=['config.tasks'],
-)
-# Load configuration from Django settings, CELERY_ prefix
-app.config_from_object("django.conf:settings", namespace="CELERY")
+# 2. Use a string here so the worker doesn't have to serialize
+# the configuration object to child processes.
+# namespace='CELERY' means all celery-related config keys 
+# should have a `CELERY_` prefix in settings.py.
+app.config_from_object('django.conf:settings', namespace='CELERY')
 
-# Auto-discover tasks in all installed apps
+# 3. Load task modules from all registered Django apps.
 app.autodiscover_tasks()
 
-@app.task(bind=True)
+@app.task(bind=True, ignore_result=True)
 def debug_task(self):
-    print(f"Request: {self.request!r}")
+    print(f'Request: {self.request!r}')
