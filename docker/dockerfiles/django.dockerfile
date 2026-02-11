@@ -30,8 +30,11 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 COPY ${APP_DIR}/requirements.txt .
 
 # Install Python dependencies with uv caching for faster rebuilds
+# Use --break-system-packages to override Debian/Python 3.13 safety limits
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system --index-strategy unsafe-best-match -r requirements.txt
+    uv pip install --system --break-system-packages \
+    --index-strategy unsafe-best-match \
+    -r requirements.txt
 
 # Download spaCy model
 RUN python -m spacy download en_core_web_sm
