@@ -3,12 +3,12 @@ Content extraction utilities.
 Extracts text, SEO data, and calculates metrics from HTML.
 """
 
+import os
 import trafilatura
 import textstat
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
 import re
-
 
 class ContentExtractor:
     """
@@ -231,58 +231,98 @@ class ContentExtractor:
 
 class LinkExtractor:
     """
-    Extracts and filters links from HTML.
-    Used by spider to discover new pages.
+    Extracts and filters internal links from HTML.
+    Non-HTML URLs are excluded before they're ever requested.
     """
+    
+    # File extensions that are never HTML pages
+    # These are excluded so they don't count toward page limit
+    NON_HTML_EXTENSIONS = {
+        # Documents
+        '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+        '.odt', '.ods', '.odp', '.rtf', '.txt', '.csv',
+        
+        # Archives
+        '.zip', '.tar', '.gz', '.rar', '.7z', '.bz2',
+        
+        # Images
+        '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg',
+        '.ico', '.bmp', '.tiff', '.tif',
+        
+        # Media
+        '.mp3', '.mp4', '.wav', '.avi', '.mov', '.mkv',
+        '.wmv', '.flv', '.webm', '.ogg',
+        
+        # Code / Data
+        '.json', '.xml', '.yaml', '.yml', '.js', '.css',
+        
+        # Executables / Packages
+        '.exe', '.dmg', '.pkg', '.deb', '.rpm', '.apk',
+        
+        # Fonts
+        '.woff', '.woff2', '.ttf', '.eot',
+    }
     
     def __init__(self, html, base_url):
         self.html = html
         self.base_url = base_url
-        self.soup = BeautifulSoup(html, 'lxml')
-        self.base_domain = urlparse(base_url).netloc.lower().lstrip("www.")
+        self.base_domain = urlparse(base_url).netloc
+    
+    def is_html_url(self, url):
+        """
+        Check if a URL points to an HTML page.
+        Returns False for any URL with a non-HTML file extension.
+        """
+        parsed = urlparse(url)
+        path = parsed.path.lower()
+        
+        # Get the file extension
+        _, ext = os.path.splitext(path)
+        
+        # If it has a non-HTML extension, reject it
+        if ext in self.NON_HTML_EXTENSIONS:
+            return False
+        
+        return True
     
     def extract_links(self):
         """
-        Extract all valid internal links from page.
-        Returns list of absolute URLs.
+        Extract internal HTML links only.
+        Non-HTML URLs are filtered out before being returned.
         """
+        from bs4 import BeautifulSoup
+        from urllib.parse import urljoin, urlparse, urlunparse
+        
+        soup = BeautifulSoup(self.html, 'lxml')
         links = set()
         
-        for a_tag in self.soup.find_all('a', href=True):
-            href = a_tag['href'].strip()
+        for tag in soup.find_all('a', href=True):
+            href = tag['href'].strip()
             
-            # Skip empty, javascript, mailto, tel links
-            if not href or href.startswith(('#', 'javascript:', 'mailto:', 'tel:')):
+            # Skip empty, fragment-only, mailto, tel, javascript
+            if not href:
+                continue
+            if href.startswith(('#', 'mailto:', 'tel:', 'javascript:')):
                 continue
             
-            # Make absolute URL
+            # Convert to absolute URL
             absolute_url = urljoin(self.base_url, href)
             
-            # Only keep same-domain links
-            if self.is_same_domain(absolute_url):
-                # Clean URL (remove fragments)
-                clean_url = self.clean_url(absolute_url)
-                links.add(clean_url)
+            # Remove fragment
+            parsed = urlparse(absolute_url)
+            clean_url = urlunparse(parsed._replace(fragment=''))
+            
+            # Skip external domains
+            if urlparse(clean_url).netloc != self.base_domain:
+                continue
+            
+            # Skip non-HTML URLs — never even request these
+            if not self.is_html_url(clean_url):
+                continue
+            
+            links.add(clean_url)
         
         return list(links)
-    
-    def is_same_domain(self, url):
-        """Check if URL is on same domain"""
-        parsed = urlparse(url)
-        parsed_domain = parsed.netloc.lower().lstrip("www.")
-        return parsed_domain == self.base_domain or parsed_domain.endswith("." + self.base_domain)
-    
-    def clean_url(self, url):
-        """Remove URL fragments and normalize"""
-        parsed = urlparse(url)
-        # Remove fragment (#section)
-        path = parsed.path.rstrip("/") or "/"
-        clean = f"{parsed.scheme}://{parsed.netloc}{path}"
-
-        if parsed.query:
-            clean += f"?{parsed.query}"
-        return clean
-
 
 def is_javascript_heavy(html):
     """

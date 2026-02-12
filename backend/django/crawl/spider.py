@@ -79,10 +79,18 @@ class WebCrawlerSpider(scrapy.Spider):
             return
         
         self.visited_urls.add(response.url)
+
+        # Skip non-HTML responses by Content-Type
+        # This catches URLs with no extension that serve non-HTML content
+        content_type = response.headers.get('Content-Type', b'').decode('utf-8', errors='ignore').lower()
+        if not any(ct in content_type for ct in ['text/html', 'application/xhtml']):
+            self.logger.debug(f"Skipping non-HTML response: {response.url} ({content_type})")
+            return
         
-        # Check if we've reached limit
+        # Close spider immediately when limit is hit
         if self.pages_crawled >= self.max_pages:
-            self.logger.info(f"Reached max pages limit: {self.max_pages}")
+            self.logger.info(f"Reached max pages limit: {self.max_pages}. Closing spider.")
+            self.crawler.engine.close_spider(self, 'max_pages_reached')
             return
         
         # Check if page needs JavaScript rendering
@@ -106,7 +114,7 @@ class WebCrawlerSpider(scrapy.Spider):
                         errback=self.errback_handler,
                         meta={'depth': current_depth + 1, 'start_time': time.time()}
                     )
-    
+
     async def parse_with_scrapy(self, response, depth, response_time_ms):
         """Parse page using Scrapy (fast, for static content)"""
         
