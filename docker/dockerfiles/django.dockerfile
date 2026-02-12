@@ -21,7 +21,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     curl \
     postgresql-client \
+    chromium \
+    chromium-driver \
     && rm -rf /var/lib/apt/lists/*
+
+# Tell Playwright to use system Chromium
+ENV PLAYWRIGHT_BROWSERS_PATH=/usr
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 # Install uv (faster Python builds)
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
