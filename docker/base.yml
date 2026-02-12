@@ -87,9 +87,11 @@ services:
   celery:
     build:
       context: ..
-      dockerfile: docker/dockerfiles/celery.dockerfile
+      dockerfile: docker/dockerfiles/django.dockerfile
     container_name: siteintel_celery
-    command: celery -A config.celery:app worker --loglevel=info
+    command: ["celery", "-A", "config.celery:app", "worker", "--loglevel=info", "--concurrency=4", "--max-tasks-per-child=10"]
+    environment:
+      - C_FORCE_ROOT=true
     volumes:
       - ../backend/django:/app
     env_file:

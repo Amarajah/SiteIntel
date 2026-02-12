@@ -190,6 +190,12 @@ CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'UTC'
+CELERY_WORKER_CONCURRENCY = 4          # 4 parallel crawls
+CELERY_WORKER_MAX_TASKS_PER_CHILD = 10 # Replace worker after 10 tasks
+CELERY_TASK_SOFT_TIME_LIMIT = 270      # Warn at 4.5 minutes
+CELERY_TASK_TIME_LIMIT = 300           # Kill at 5 minutes (matches subprocess timeout)
+CELERY_TASK_ACKS_LATE = True           # Only mark task done after completion
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # Don't grab more tasks than workers
 
 # Crawl Settings
 CRAWL_MAX_PAGES = 50

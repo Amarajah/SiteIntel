@@ -4,13 +4,28 @@ Extracts content and saves to database.
 """
 
 import scrapy
-from scrapy.crawler import CrawlerProcess
 import time
 from asgiref.sync import sync_to_async
 from playwright.sync_api import sync_playwright
 
 from .extractors import ContentExtractor, LinkExtractor, is_javascript_heavy
 from .models import CrawlSession, Page
+
+SPIDERSETTINGS = {
+    'USER_AGENT': 'Mozilla/5.0 (compatible; SiteIntel/1.0)',
+    'ROBOTSTXT_OBEY': True,
+    'CONCURRENT_REQUESTS': 16,
+    'DOWNLOAD_DELAY': 0.5,
+    'CONCURRENT_REQUESTS_PER_DOMAIN': 8,
+    'COOKIES_ENABLED': False,
+    'TELNETCONSOLE_ENABLED': False,
+    'LOG_LEVEL': 'INFO',
+    'TWISTED_REACTOR': 'twisted.internet.asyncioreactor.AsyncioSelectorReactor',
+    'DOWNLOADER_MIDDLEWARES': {
+        'scrapy.downloadermiddlewares.useragent.UserAgentMiddleware': None,
+        'scrapy.downloadermiddlewares.retry.RetryMiddleware': None,
+    }
+}
 
 
 class WebCrawlerSpider(scrapy.Spider):
@@ -68,6 +83,9 @@ class WebCrawlerSpider(scrapy.Spider):
         Parse page and extract content.
         Decide whether to use Scrapy or Playwright.
         """
+        # Guard — exit immediately if spider is already closing
+        if self.crawler.engine is None or not self.crawler.engine.running:
+            return
         
         # Calculate response time
         start_time = response.meta.get('start_time', time.time())
@@ -90,7 +108,7 @@ class WebCrawlerSpider(scrapy.Spider):
         # Close spider immediately when limit is hit
         if self.pages_crawled >= self.max_pages:
             self.logger.info(f"Reached max pages limit: {self.max_pages}. Closing spider.")
-            self.crawler.engine.close_spider(self, 'max_pages_reached')
+            await self.crawler.engine.close_spider(self, 'max_pages_reached')
             return
         
         # Check if page needs JavaScript rendering
@@ -260,35 +278,61 @@ class WebCrawlerSpider(scrapy.Spider):
 
 class SpiderRunner:
     """
-    Runner that executes the spider.
-    Used by Celery task.
+    Runs the spider via a subprocess management command.
+    Fresh process each time = fresh Twisted reactor = no ReactorNotRestartable.
     """
     
     def __init__(self, crawl_session):
         self.crawl_session = crawl_session
+        self.stats = {}
     
     def run(self):
-        """Run the spider"""
+        """Run spider subprocess and return stats"""
+        import subprocess, sys, json
         
-        settings = {
-            'USER_AGENT': 'SiteIntel Crawler',
-            'ROBOTSTXT_OBEY': True,
-            'CONCURRENT_REQUESTS': 16,
-            'DOWNLOAD_DELAY': 0.5,
-            'CONCURRENT_REQUESTS_PER_DOMAIN': 8,
-            'COOKIES_ENABLED': False,
-            'TELNETCONSOLE_ENABLED': False,
-            'LOG_LEVEL': 'INFO',
-            'TWISTED_REACTOR': 'twisted.internet.asyncioreactor.AsyncioSelectorReactor',
-            'DOWNLOADER_MIDDLEWARES': {
-                'scrapy.downloadermiddlewares.useragent.UserAgentMiddleware': None,
-                'scrapy.downloadermiddlewares.retry.RetryMiddleware': None,
-            }
-        }
-        
-        process = CrawlerProcess(settings)
-        process.crawl(
-            WebCrawlerSpider,
-            crawl_session_id=str(self.crawl_session.id)
-        )
-        process.start()
+        try:
+            result = subprocess.run(
+                [sys.executable, 'manage.py', 'run_spider', str(self.crawl_session.id)],
+                cwd='/app',
+                capture_output=True,
+                text=True,
+                timeout=300
+            )
+            
+            # Forward subprocess output to current process logs
+            if result.stdout:
+                for line in result.stdout.splitlines():
+                    if line.startswith('STATS_JSON:'):
+                        self.stats = json.loads(line.replace('STATS_JSON:', ''))
+                    else:
+                        print(line)
+            if result.stderr:
+                print(result.stderr)
+            
+            # Update session status
+            self.crawl_session.refresh_from_db()
+            
+            if self.crawl_session.pages_crawled > 0:
+                self.crawl_session.mark_completed()
+                from .models import DomainCrawlLock
+                DomainCrawlLock.create_lock(
+                    self.crawl_session.created_by,
+                    self.crawl_session.domain,
+                    self.crawl_session
+                )
+            elif self.crawl_session.pages_failed > 0:
+                self.crawl_session.mark_failed(
+                    f"All {self.crawl_session.pages_failed} pages failed"
+                )
+            else:
+                self.crawl_session.mark_failed("No pages were crawled")
+            
+            return self.stats
+            
+        except subprocess.TimeoutExpired:
+            self.crawl_session.mark_failed("Crawl timed out after 5 minutes")
+            raise
+        except Exception as e:
+            self.crawl_session.refresh_from_db()
+            self.crawl_session.mark_failed(str(e))
+            raise
