@@ -26,4 +26,6 @@ urlpatterns = [
     path("health/", health),
     # Authentication endpoints
     path('api/auth/', include('authentication.urls')),
+    # Crawl endpoints
+    path('api/crawls/', include('crawl.urls')),
 ]

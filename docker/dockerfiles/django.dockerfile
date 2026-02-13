@@ -29,7 +29,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     -r requirements.txt
 
 # Install browser as root into /ms-playwright
-# No SKIP_DOWNLOAD, no conflicting vars — just install it
 RUN PLAYWRIGHT_BROWSERS_PATH=/ms-playwright python -m playwright install-deps chromium && \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright python -m playwright install chromium && \
     chmod -R 755 /ms-playwright
