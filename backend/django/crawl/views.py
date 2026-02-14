@@ -17,6 +17,7 @@ from .serializers import (
     CrawlSessionDetailSerializer,
     PageSerializer,
     DomainCrawlLockSerializer,
+    PageInsightSerializer,
 )
 from .tasks import crawl_website_task
 
@@ -316,4 +317,114 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         return Response({
             'is_locked': False,
             'message':   'Domain is available for crawling'
+        })
+    
+    @action(detail=True, methods=['get'])
+    def insights(self, request, pk=None):
+        """
+        GET /api/crawls/{id}/insights/
+        Returns AI-classified pages for this crawl session.
+
+        - Uses same self.get_object() pattern as pages and recrawl actions
+        - Reads classification_status from CrawlSession (new field)
+        - Returns PageInsightSerializer data (new serializer)
+        - Never returns an empty classified_pages list — always returns
+          a status so the frontend knows what to show
+        """
+
+        crawl_session = self.get_object()
+
+        # Route response based on classification_status
+        # This is the "never show empty" rule from our spec
+
+        if crawl_session.classification_status == 'completed':
+            # Classification done — return the classified pages
+            classified_pages = Page.objects.filter(
+                crawl_session=crawl_session,
+                classified_at__isnull=False  # Only pages FastAPI has classified
+            ).order_by('quality_score')      # Worst pages first (most interesting)
+
+            return Response({
+                'classification_status': 'completed',
+                'classified_pages':      PageInsightSerializer(classified_pages, many=True).data,
+                'total_classified':      classified_pages.count(),
+            })
+
+        elif crawl_session.classification_status in ['pending', 'processing']:
+            # Classification running — tell frontend to poll
+            return Response({
+                'classification_status': crawl_session.classification_status,
+                'classified_pages':      [],
+                'message':               'AI analysis in progress. Check back in a few seconds.',
+            })
+
+        elif crawl_session.classification_status == 'failed':
+            # All 3 Celery retries failed — offer retry button
+            return Response({
+                'classification_status': 'failed',
+                'classified_pages':      [],
+                'message':               'AI analysis encountered an error.',
+                'retry_available':       True,
+            })
+
+        else:
+            # not_started — crawl may still be running or classification
+            # hasn't been triggered yet
+            return Response({
+                'classification_status': 'not_started',
+                'classified_pages':      [],
+                'message':               'AI analysis has not started yet.',
+            })
+
+    @action(detail=True, methods=['post'])
+    def retry_classification(self, request, pk=None):
+        """
+        POST /api/crawls/{id}/retry_classification/
+        Re-queues the classification Celery task for a failed classification.
+
+        Key point: This is COMPLETELY separate from recrawl.
+        - No new spider run
+        - No domain lock check
+        - No new HTTP requests to the target website
+        - Just re-reads existing Page rows → calls FastAPI → writes results back
+
+        Only works when classification_status = 'failed'
+        """
+
+        crawl_session = self.get_object()
+
+        # Guard: only allow retry if classification actually failed
+        if crawl_session.classification_status != 'failed':
+            return Response(
+                {
+                    'error':   'Cannot retry',
+                    'message': f'Classification status is "{crawl_session.classification_status}". '
+                               f'Retry is only available when status is "failed".',
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Guard: can only classify completed crawls
+        if crawl_session.status != 'completed':
+            return Response(
+                {
+                    'error':   'Crawl not completed',
+                    'message': 'Classification can only run on completed crawl sessions.',
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Reset status so insights endpoint shows "processing" while retrying
+        crawl_session.classification_status = 'pending'
+        crawl_session.save()
+
+        # Re-queue the Celery task
+        # For now import is commented out, to uncomment when celery task exists
+        # from .tasks import classify_pages_task
+        # classify_pages_task.delay(str(crawl_session.id))
+
+        return Response({
+            'message':               'Classification retry queued.',
+            'classification_status': 'pending',
+            'crawl_id':              str(crawl_session.id),
         })

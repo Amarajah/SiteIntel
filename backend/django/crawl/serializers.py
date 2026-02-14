@@ -226,3 +226,57 @@ class CrawlStatsSerializer(serializers.Serializer):
     total_pages_crawled = serializers.IntegerField()
     domains_crawled = serializers.ListField(child=serializers.CharField())
     recent_crawls = CrawlSessionSerializer(many=True)
+
+
+class PageInsightSerializer(serializers.ModelSerializer):
+    """
+    Serializer for AI-classified pages.
+    Returns only the fields relevant to insights not all 24 page fields.
+    Used by GET /api/crawls/{id}/insights/
+    """
+    
+    seo_issues_list = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Page
+        fields = [
+            # Identity page so frontend can link to the page
+            'id',
+            'url',
+            'title',
+            'word_count',
+            'crawl_depth',
+            
+            # AI classification results
+            'ai_content_type',
+            'content_depth',
+            'page_intent',
+            'seo_issues',
+            'seo_issues_list',
+            'quality_score',
+            'quality_band',
+            'ai_summary',
+            'classified_at',
+            'classification_model',
+        ]
+        read_only_fields = fields
+    
+    def get_seo_issues_list(self, obj):
+        """
+        Convert raw seo_issues JSON list to human-readable labels.
+        e.g. ["missing_meta", "low_word_count"] →
+             ["Missing meta description", "Low word count"]
+        """
+        ISSUE_LABELS = {
+            'missing_meta':      'Missing meta description',
+            'duplicate_title':   'Duplicate title',
+            'duplicate_meta':    'Duplicate meta description',
+            'low_word_count':    'Low word count (under 300 words)',
+            'missing_h1':        'Missing H1 tag',
+            'multiple_h1':       'Multiple H1 tags',
+            'missing_alt_text':  'Images missing alt text',
+            'slow_response':     'Slow page response time',
+            'thin_content':      'Thin content',
+        }
+        issues = obj.seo_issues or []
+        return [ISSUE_LABELS.get(issue, issue) for issue in issues]

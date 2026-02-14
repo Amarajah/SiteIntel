@@ -51,13 +51,26 @@ class CrawlSession(models.Model):
         blank=True,
         related_name='recrawls'
     )
-    
-    class Meta:
-        ordering = ['-created_at']
-        indexes = [
-            models.Index(fields=['created_by', 'domain', 'created_at']),
-            models.Index(fields=['status', 'created_at']),
+
+    # AI Classification Status (to be updated by FastAPI microservice)
+    classification_status = models.CharField(
+        max_length=20,
+        default='not_started',
+        choices=[
+            ('not_started', 'Not Started'),
+            ('pending',     'Pending'),
+            ('processing',  'Processing'),
+            ('completed',   'Completed'),
+            ('failed',      'Failed'),
         ]
+    )
+        
+    class Meta:
+            ordering = ['-created_at']
+            indexes = [
+                models.Index(fields=['created_by', 'domain', 'created_at']),
+                models.Index(fields=['status', 'created_at']),
+            ]
     
     def __str__(self):
         return f"{self.domain} - {self.status} ({self.created_at.strftime('%Y-%m-%d %H:%M')})"
@@ -130,6 +143,56 @@ class Page(models.Model):
         on_delete=models.SET_NULL,
         related_name='duplicates'
     )
+
+    # AI Classification Fields (written by FastAPI microservice)
+    ai_content_type = models.CharField(
+        max_length=50,
+        blank=True,
+        null=True,
+        choices=[
+            ('blog_post',     'Blog Post'),
+            ('product_page',  'Product Page'),
+            ('landing_page',  'Landing Page'),
+            ('about',         'About Page'),
+            ('other',         'Other'),
+        ]
+    )
+    content_depth = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        choices=[
+            ('thin',        'Thin'),
+            ('moderate',    'Moderate'),
+            ('substantial', 'Substantial'),
+        ]
+    )
+    page_intent = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        choices=[
+            ('informational',  'Informational'),
+            ('transactional',  'Transactional'),
+            ('navigational',   'Navigational'),
+        ]
+    )
+    seo_issues       = models.JSONField(default=list, blank=True)
+    quality_score    = models.IntegerField(null=True, blank=True)
+    quality_band     = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        choices=[
+            ('Poor',       'Poor'),
+            ('Needs Work', 'Needs Work'),
+            ('Good',       'Good'),
+            ('Excellent',  'Excellent'),
+        ]
+    )
+    ai_summary            = models.TextField(blank=True, null=True)
+    classified_at         = models.DateTimeField(null=True, blank=True)
+    classification_model  = models.CharField(max_length=50, blank=True, null=True)
     
     class Meta:
         ordering = ['crawl_depth', '-crawled_at']
