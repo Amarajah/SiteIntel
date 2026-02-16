@@ -74,6 +74,9 @@ class PageAdmin(admin.ModelAdmin):
         'h2_count',
         'image_count',
         'crawl_depth',
+        'quality_score',
+        'quality_band',
+        'ai_content_type',   
         'crawled_at'
     ]
     
@@ -147,6 +150,21 @@ class PageAdmin(admin.ModelAdmin):
                 'duplicate_of'
             ),
             'classes': ('collapse',)
+        }),
+        # AI fieldsets
+        ('AI Classification', {
+            'fields': (
+                'ai_content_type',
+                'content_depth',
+                'page_intent',
+                'seo_issues',
+                'quality_score',
+                'quality_band',
+                'ai_summary',
+                'classified_at',
+                'classification_model',
+            ),
+            'classes': ('collapse',)   # collapsed by default, click to expand
         }),
     )
     
