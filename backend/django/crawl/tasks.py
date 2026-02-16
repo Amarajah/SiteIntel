@@ -6,6 +6,7 @@ from celery import shared_task
 from django.utils import timezone
 from datetime import timedelta
 import logging
+import httpx
 
 from .models import CrawlSession, DomainCrawlLock
 from .spider import SpiderRunner
@@ -13,6 +14,19 @@ from .duplicate_detector import detect_duplicates
 
 logger = logging.getLogger(__name__)
 
+FASTAPI_URL = "http://fastapi:8001"
+
+def check_fastapi_health() -> bool:
+    """
+    Quick health check before attempting classification.
+    Returns True if FastAPI is reachable, False otherwise.
+    Saves a wasted classification attempt if FastAPI is down.
+    """
+    try:
+        response = httpx.get(f"{FASTAPI_URL}/health", timeout=5.0)
+        return response.status_code == 200
+    except Exception:
+        return False
 
 @shared_task(bind=True, name='crawl.tasks.crawl_website')
 def crawl_website_task(self, crawl_session_id):
@@ -64,6 +78,14 @@ def crawl_website_task(self, crawl_session_id):
             f"{crawl_session.pages_failed} failed)"
         )
         
+        # ── Trigger AI classification after crawl completes ───────
+        # Only classify if we actually crawled some pages
+        if crawl_session.pages_crawled > 0:
+            logger.info(f"Queuing classification for session {crawl_session_id}")
+            classify_pages_task.delay(str(crawl_session_id))
+        else:
+            logger.info(f"Skipping classification — no pages crawled")
+        
         return {
             'status': 'completed',
             'pages_crawled': crawl_session.pages_crawled,
@@ -95,6 +117,97 @@ def crawl_website_task(self, crawl_session_id):
             'message': error_msg
         }
 
+@shared_task(
+    bind=True,
+    name='crawl.tasks.classify_pages',
+    max_retries=3,
+    default_retry_delay=15,    # Wait 15s before retry (FastAPI may be temporarily down)
+)
+def classify_pages_task(self, crawl_session_id: str):
+    """
+    AI classification task.
+    Fires automatically after crawl_website_task completes.
+    Also triggered manually via POST /api/crawls/{id}/retry_classification/
+
+    Retry strategy:
+      Attempt 1: immediately after crawl
+      Attempt 2: 15 seconds later
+      Attempt 3: 15 seconds after that
+      After 3 failures: classification_status = 'failed'
+    """
+    try:
+        crawl_session = CrawlSession.objects.get(id=crawl_session_id)
+    except CrawlSession.DoesNotExist:
+        logger.error(f"CrawlSession {crawl_session_id} not found for classification")
+        return {'status': 'error', 'message': 'Session not found'}
+
+    # Early health check to avoid unnecessary retries if FastAPI is down
+    if not check_fastapi_health():
+        logger.warning(
+            f"FastAPI is unreachable — will retry "
+            f"(attempt {self.request.retries + 1}/{self.max_retries + 1})"
+        )
+        raise self.retry(exc=Exception("FastAPI health check failed"))
+    
+    try:
+        # Mark as pending so insights endpoint shows loading state
+        crawl_session.classification_status = 'pending'
+        crawl_session.save()
+
+        logger.info(f"Calling FastAPI classify for session {crawl_session_id}")
+
+        # Call FastAPI microservice
+        response = httpx.post(
+            f"{FASTAPI_URL}/classify",
+            json={"crawl_session_id": crawl_session_id},
+            timeout=120.0,    # 5 pages × ~20s per OpenAI call = ~100s max
+        )
+
+        response.raise_for_status()
+        result = response.json()
+
+        logger.info(
+            f"Classification complete for {crawl_session.domain}: "
+            f"{result.get('pages_classified')}/{result.get('pages_attempted')} pages"
+        )
+
+        return {
+            'status': 'completed',
+            'pages_classified': result.get('pages_classified'),
+            'message': result.get('message'),
+        }
+
+    except httpx.TimeoutException:
+        error_msg = "FastAPI classification timed out"
+        logger.warning(f"{error_msg} for session {crawl_session_id} — retrying")
+        raise self.retry(exc=Exception(error_msg))
+
+    except httpx.HTTPStatusError as e:
+        error_msg = f"FastAPI returned {e.response.status_code}"
+        logger.warning(f"{error_msg} for session {crawl_session_id} — retrying")
+        raise self.retry(exc=e)
+
+    except Exception as e:
+        error_msg = str(e)
+        logger.error(
+            f"Classification failed for {crawl_session_id}: {error_msg}",
+            exc_info=True
+        )
+
+        # If we've hit max retries, mark as failed
+        if self.request.retries >= self.max_retries:
+            logger.error(
+                f"Classification exhausted all retries for {crawl_session_id} "
+                f"— marking as failed"
+            )
+            try:
+                crawl_session.classification_status = 'failed'
+                crawl_session.save()
+            except:
+                pass
+            return {'status': 'failed', 'message': error_msg}
+
+        raise self.retry(exc=Exception(error_msg))
 
 @shared_task(name='crawl.tasks.cleanup_old_crawls')
 def cleanup_old_crawls():

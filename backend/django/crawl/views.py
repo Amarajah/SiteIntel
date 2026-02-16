@@ -19,7 +19,7 @@ from .serializers import (
     DomainCrawlLockSerializer,
     PageInsightSerializer,
 )
-from .tasks import crawl_website_task
+from .tasks import crawl_website_task, classify_pages_task
 
 
 class StandardResultsSetPagination(PageNumberPagination):
@@ -419,9 +419,8 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         crawl_session.save()
 
         # Re-queue the Celery task
-        # For now import is commented out, to uncomment when celery task exists
-        # from .tasks import classify_pages_task
-        # classify_pages_task.delay(str(crawl_session.id))
+        
+        classify_pages_task.delay(str(crawl_session.id))
 
         return Response({
             'message':               'Classification retry queued.',
