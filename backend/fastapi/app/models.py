@@ -40,6 +40,12 @@ class CrawlSession(Base):
     # Classification status — FastAPI writes this field
     classification_status = Column(String(20), default="not_started")
 
+    # Opportunity detection fields (AI results)
+
+    opportunities     = Column(JSON,    nullable=True, default=list)
+    executive_summary = Column(Text,    nullable=True)
+    opportunity_status = Column(String(20), default='not_started')
+
     # Relationship to pages
     pages = relationship("Page", back_populates="crawl_session")
 

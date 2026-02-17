@@ -12,6 +12,7 @@ from .models import CrawlSession, DomainCrawlLock
 from .spider import SpiderRunner
 from .duplicate_detector import detect_duplicates
 
+
 logger = logging.getLogger(__name__)
 
 FASTAPI_URL = "http://fastapi:8001"
@@ -171,10 +172,23 @@ def classify_pages_task(self, crawl_session_id: str):
             f"{result.get('pages_classified')}/{result.get('pages_attempted')} pages"
         )
 
+        # ── ADD: trigger opportunity detection ────────────────────
+        if result.get('pages_classified', 0) > 0:
+            logger.info(
+                f"Queuing opportunity detection for "
+                f"session {crawl_session_id}"
+            )
+            detect_opportunities_task.delay(str(crawl_session_id))
+        else:
+            logger.warning(
+                f"Skipping opportunity detection — "
+                f"no pages were classified"
+            )
+
         return {
-            'status': 'completed',
+            'status':           'completed',
             'pages_classified': result.get('pages_classified'),
-            'message': result.get('message'),
+            'message':          result.get('message'),
         }
 
     except httpx.TimeoutException:
@@ -208,7 +222,110 @@ def classify_pages_task(self, crawl_session_id: str):
             return {'status': 'failed', 'message': error_msg}
 
         raise self.retry(exc=Exception(error_msg))
+    
+@shared_task(
+    bind=True,
+    name='crawl.tasks.detect_opportunities',
+    max_retries=3,
+    default_retry_delay=60,
+)
+def detect_opportunities_task(self, crawl_session_id: str):
+    """
+    Opportunity detection task.
+    Fires automatically after classify_pages_task completes.
+    Also triggered manually via POST /api/crawls/{id}/retry_opportunities/
 
+    Calls FastAPI POST /opportunities/ which:
+      - Reads ALL crawled pages
+      - Detects SEO patterns across entire site
+      - Generates executive summary (one OpenAI call)
+      - Writes results to CrawlSession
+    """
+
+    try:
+        crawl_session = CrawlSession.objects.get(id=crawl_session_id)
+    except CrawlSession.DoesNotExist:
+        logger.error(
+            f"CrawlSession {crawl_session_id} not found "
+            f"for opportunity detection"
+        )
+        return {'status': 'error', 'message': 'Session not found'}
+
+    # Health check before attempting
+    if not check_fastapi_health():
+        logger.warning(
+            f"FastAPI unreachable for opportunity detection — "
+            f"retrying (attempt {self.request.retries + 1}/"
+            f"{self.max_retries + 1})"
+        )
+        raise self.retry(exc=Exception("FastAPI health check failed"))
+
+    try:
+        crawl_session.opportunity_status = 'pending'
+        crawl_session.save()
+
+        logger.info(
+            f"Calling FastAPI /opportunities/ for "
+            f"session {crawl_session_id}"
+        )
+
+        response = httpx.post(
+            f"{FASTAPI_URL}/opportunities",
+            json={"crawl_session_id": crawl_session_id},
+            timeout=60.0,    # Faster than classify — only one OpenAI call
+        )
+
+        response.raise_for_status()
+        result = response.json()
+
+        logger.info(
+            f"Opportunity detection complete for "
+            f"{crawl_session.domain}: "
+            f"{result.get('opportunities_found')} opportunities found"
+        )
+
+        return {
+            'status':               'completed',
+            'opportunities_found':  result.get('opportunities_found'),
+            'message':              result.get('message'),
+        }
+
+    except httpx.TimeoutException:
+        error_msg = "FastAPI opportunity detection timed out"
+        logger.warning(
+            f"{error_msg} for session {crawl_session_id} — retrying"
+        )
+        raise self.retry(exc=Exception(error_msg))
+
+    except httpx.HTTPStatusError as e:
+        error_msg = f"FastAPI returned {e.response.status_code}"
+        logger.warning(
+            f"{error_msg} for session {crawl_session_id} — retrying"
+        )
+        raise self.retry(exc=e)
+
+    except Exception as e:
+        error_msg = str(e)
+        logger.error(
+            f"Opportunity detection failed for "
+            f"{crawl_session_id}: {error_msg}",
+            exc_info=True
+        )
+
+        if self.request.retries >= self.max_retries:
+            logger.error(
+                f"Opportunity detection exhausted all retries "
+                f"for {crawl_session_id} — marking as failed"
+            )
+            try:
+                crawl_session.opportunity_status = 'failed'
+                crawl_session.save()
+            except:
+                pass
+            return {'status': 'failed', 'message': error_msg}
+
+        raise self.retry(exc=Exception(error_msg))
+ 
 @shared_task(name='crawl.tasks.cleanup_old_crawls')
 def cleanup_old_crawls():
     """

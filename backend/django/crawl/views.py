@@ -19,7 +19,7 @@ from .serializers import (
     DomainCrawlLockSerializer,
     PageInsightSerializer,
 )
-from .tasks import crawl_website_task, classify_pages_task
+from .tasks import crawl_website_task, classify_pages_task, detect_opportunities_task
 
 
 class StandardResultsSetPagination(PageNumberPagination):
@@ -480,8 +480,8 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         crawl_session.save()
 
         # Will uncomment when detect_opportunities_task exists
-        # from .tasks import detect_opportunities_task
-        # detect_opportunities_task.delay(str(crawl_session.id))
+       
+        detect_opportunities_task.delay(str(crawl_session.id))
 
         return Response({
             'message':              'Opportunity detection retry queued.',
