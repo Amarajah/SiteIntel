@@ -323,58 +323,74 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
     def insights(self, request, pk=None):
         """
         GET /api/crawls/{id}/insights/
-        Returns AI-classified pages for this crawl session.
 
-        - Uses same self.get_object() pattern as pages and recrawl actions
-        - Reads classification_status from CrawlSession (new field)
-        - Returns PageInsightSerializer data (new serializer)
-        - Never returns an empty classified_pages list — always returns
-          a status so the frontend knows what to show
+        Returns everything the frontend needs in one call:
+        - classification_status
+        - classified_pages 
+        - opportunity_status
+        - opportunities
+        - executive_summary
+
+        Never returns empty — always returns a status so the
+        frontend knows exactly what to show.
         """
 
         crawl_session = self.get_object()
 
-        # Route response based on classification_status
-        # This is the "never show empty" rule from our spec
-
+        # Build classified pages section
         if crawl_session.classification_status == 'completed':
-            # Classification done — return the classified pages
             classified_pages = Page.objects.filter(
                 crawl_session=crawl_session,
-                classified_at__isnull=False  # Only pages FastAPI has classified
-            ).order_by('quality_score')      # Worst pages first (most interesting)
-
-            return Response({
-                'classification_status': 'completed',
-                'classified_pages':      PageInsightSerializer(classified_pages, many=True).data,
-                'total_classified':      classified_pages.count(),
-            })
-
-        elif crawl_session.classification_status in ['pending', 'processing']:
-            # Classification running — tell frontend to poll
-            return Response({
-                'classification_status': crawl_session.classification_status,
-                'classified_pages':      [],
-                'message':               'AI analysis in progress. Check back in a few seconds.',
-            })
-
-        elif crawl_session.classification_status == 'failed':
-            # All 3 Celery retries failed — offer retry button
-            return Response({
-                'classification_status': 'failed',
-                'classified_pages':      [],
-                'message':               'AI analysis encountered an error.',
-                'retry_available':       True,
-            })
-
+                classified_at__isnull=False
+            ).order_by('quality_score')
+            pages_data = PageInsightSerializer(classified_pages, many=True).data
         else:
-            # not_started — crawl may still be running or classification
-            # hasn't been triggered yet
-            return Response({
-                'classification_status': 'not_started',
-                'classified_pages':      [],
-                'message':               'AI analysis has not started yet.',
-            })
+            pages_data = []
+
+        # Build opportunities section 
+        if crawl_session.opportunity_status == 'completed':
+            opportunities    = crawl_session.opportunities or []
+            executive_summary = crawl_session.executive_summary or ""
+        else:
+            opportunities    = []
+            executive_summary = ""
+
+        # Build classification status message
+        if crawl_session.classification_status == 'completed':
+            classification_message = None
+        elif crawl_session.classification_status in ['pending', 'processing']:
+            classification_message = 'AI page analysis in progress.'
+        elif crawl_session.classification_status == 'failed':
+            classification_message = 'AI page analysis encountered an error.'
+        else:
+            classification_message = 'AI page analysis has not started yet.'
+
+        # Build opportunity status message
+        if crawl_session.opportunity_status == 'completed':
+            opportunity_message = None
+        elif crawl_session.opportunity_status in ['pending', 'processing']:
+            opportunity_message = 'Opportunity detection in progress.'
+        elif crawl_session.opportunity_status == 'failed':
+            opportunity_message = 'Opportunity detection encountered an error.'
+        else:
+            opportunity_message = 'Opportunity detection has not started yet.'
+
+        return Response({
+            # Always return a status so frontend knows what to show
+            # Classification results
+            'classification_status':  crawl_session.classification_status,
+            'classification_message': classification_message,
+            'classified_pages':       pages_data,
+            'total_classified':       len(pages_data),
+            'retry_available':        crawl_session.classification_status == 'failed',
+            # Opportunity detection results
+            'opportunity_status':     crawl_session.opportunity_status,
+            'opportunity_message':    opportunity_message,
+            'opportunities':          opportunities,
+            'total_opportunities':    len(opportunities),
+            'executive_summary':      executive_summary,
+            'retry_opportunities_available': crawl_session.opportunity_status == 'failed',
+        })
 
     @action(detail=True, methods=['post'])
     def retry_classification(self, request, pk=None):
@@ -426,4 +442,49 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
             'message':               'Classification retry queued.',
             'classification_status': 'pending',
             'crawl_id':              str(crawl_session.id),
+        })
+    
+    @action(detail=True, methods=['post'])
+    def retry_opportunities(self, request, pk=None):
+        """
+        POST /api/crawls/{id}/retry_opportunities/
+
+        Re-queues detect_opportunities_task when opportunity_status = 'failed'.
+        Completely separate from retry_classification — only touches
+        opportunity fields, never re-runs the spider or classification.
+        """
+
+        crawl_session = self.get_object()
+
+        if crawl_session.opportunity_status != 'failed':
+            return Response(
+                {
+                    'error':   'Cannot retry',
+                    'message': f'Opportunity status is "{crawl_session.opportunity_status}". '
+                            f'Retry is only available when status is "failed".',
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if crawl_session.classification_status != 'completed':
+            return Response(
+                {
+                    'error':   'Classification not complete',
+                    'message': 'Opportunities can only be detected after '
+                            'page classification has completed.',
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        crawl_session.opportunity_status = 'pending'
+        crawl_session.save()
+
+        # Will uncomment when detect_opportunities_task exists
+        # from .tasks import detect_opportunities_task
+        # detect_opportunities_task.delay(str(crawl_session.id))
+
+        return Response({
+            'message':              'Opportunity detection retry queued.',
+            'opportunity_status':   'pending',
+            'crawl_id':             str(crawl_session.id),
         })

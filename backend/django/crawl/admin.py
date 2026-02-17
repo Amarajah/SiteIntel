@@ -12,6 +12,8 @@ class CrawlSessionAdmin(admin.ModelAdmin):
         'status',
         'pages_crawled',
         'pages_failed',
+        'classification_status', 
+        'opportunity_status',  
         'created_by',
         'created_at',
         'completed_at'
@@ -56,6 +58,14 @@ class CrawlSessionAdmin(admin.ModelAdmin):
         }),
         ('Historical', {
             'fields': ('is_recrawl', 'previous_crawl'),
+            'classes': ('collapse',)
+        }),
+        ('Week 3 — Opportunities', {
+            'fields': (
+                'opportunity_status',
+                'executive_summary',
+                'opportunities',
+            ),
             'classes': ('collapse',)
         }),
     )

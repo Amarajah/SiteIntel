@@ -64,6 +64,30 @@ class CrawlSession(models.Model):
             ('failed',      'Failed'),
         ]
     )
+
+    # Opportunity Detection Fields
+    opportunities = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of detected SEO opportunities across all crawled pages"
+    )
+    executive_summary = models.TextField(
+        null=True,
+        blank=True,
+        help_text="AI-generated executive summary for SEO professionals"
+    )
+    opportunity_status = models.CharField(
+        max_length=20,
+        default='not_started',
+        choices=[
+            ('not_started', 'Not Started'),
+            ('pending',     'Pending'),
+            ('processing',  'Processing'),
+            ('completed',   'Completed'),
+            ('failed',      'Failed'),
+        ],
+        help_text="Tracks opportunity detection progress"
+    )
         
     class Meta:
             ordering = ['-created_at']

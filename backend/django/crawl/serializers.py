@@ -100,7 +100,9 @@ class CrawlSessionSerializer(serializers.ModelSerializer):
             'previous_crawl',
             'created_by',
             'created_by_username',
-            'created_by_email'
+            'created_by_email',
+            'classification_status',
+            'opportunity_status',   
         ]
         read_only_fields = [
             'id',
@@ -112,7 +114,9 @@ class CrawlSessionSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
             'completed_at',
-            'created_by'
+            'created_by',
+            'classification_status',
+            'opportunity_status',
         ]
 
 
