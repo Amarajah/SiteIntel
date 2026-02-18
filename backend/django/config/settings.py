@@ -35,6 +35,7 @@ ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',          # Daphne for ASGI
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -50,6 +51,7 @@ INSTALLED_APPS = [
     # Local apps
     'crawl',           
     'authentication',
+    'channels',
 ]
 
 MIDDLEWARE = [
@@ -201,3 +203,18 @@ CRAWL_MAX_DEPTH = 2
 CRAWL_RATE_LIMIT_PER_HOUR = 10
 DOMAIN_RECRAWL_COOLDOWN_MINUTES = 30
 CRAWL_DATA_RETENTION_DAYS = 60
+
+# Channels Configuration
+ASGI_APPLICATION = 'config.routing.application'
+
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            'hosts': [(
+                os.getenv('REDIS_HOST', 'redis'),
+                int(os.getenv('REDIS_PORT', 6379))
+            )],
+        },
+    },
+}
