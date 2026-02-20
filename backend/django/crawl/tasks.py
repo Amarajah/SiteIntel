@@ -10,6 +10,7 @@ from .ws_events import (
     push_opportunities_started,
     push_opportunities_completed,
     push_all_complete,
+    push_error,
 )
 
 from celery import shared_task
@@ -135,6 +136,7 @@ def crawl_website_task(self, crawl_session_id):
         try:
             crawl_session = CrawlSession.objects.get(id=crawl_session_id)
             crawl_session.mark_failed(error_msg)
+            push_error(str(crawl_session_id), f"Crawl failed: {error_msg}")
         except:
             pass
         
