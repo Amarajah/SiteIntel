@@ -123,6 +123,8 @@ class CrawlConsumer(AsyncWebsocketConsumer):
             self.channel_name
         )
 
+        await self.send_event("test", {"message": "You are now in the group"})
+        
         await self.send_event("auth_success", {
             "message":  "Authenticated successfully",
             "crawl_id": self.crawl_id,

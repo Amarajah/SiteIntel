@@ -60,7 +60,7 @@ class CrawlSessionAdmin(admin.ModelAdmin):
             'fields': ('is_recrawl', 'previous_crawl'),
             'classes': ('collapse',)
         }),
-        ('Week 3 — Opportunities', {
+        ('Opportunities', {
             'fields': (
                 'opportunity_status',
                 'executive_summary',

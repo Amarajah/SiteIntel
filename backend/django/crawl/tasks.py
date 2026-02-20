@@ -2,6 +2,16 @@
 Celery tasks for asynchronous crawling.
 """
 
+from .ws_events import (
+    push_crawl_started,
+    push_crawl_completed,
+    push_classification_started,
+    push_classification_completed,
+    push_opportunities_started,
+    push_opportunities_completed,
+    push_all_complete,
+)
+
 from celery import shared_task
 from django.utils import timezone
 from datetime import timedelta
@@ -50,6 +60,12 @@ def crawl_website_task(self, crawl_session_id):
         # Update status to crawling
         crawl_session.status = 'crawling'
         crawl_session.save()
+
+        # ── WebSocket: crawl started ──────────────────────────────
+        push_crawl_started(
+            crawl_id=str(crawl_session_id),
+            domain=crawl_session.domain,
+        )
         
         # Run spider
         runner = SpiderRunner(crawl_session)
@@ -73,6 +89,14 @@ def crawl_website_task(self, crawl_session_id):
             cooldown_minutes=30
         )
         
+         # ── WebSocket: crawl completed ────────────────────────────
+        push_crawl_completed(
+            crawl_id=str(crawl_session_id),
+            domain=crawl_session.domain,
+            pages_crawled=crawl_session.pages_crawled,
+            pages_failed=crawl_session.pages_failed,
+        )
+
         logger.info(
             f"Crawl completed: {crawl_session.domain} "
             f"({crawl_session.pages_crawled} pages, "
@@ -86,6 +110,7 @@ def crawl_website_task(self, crawl_session_id):
             classify_pages_task.delay(str(crawl_session_id))
         else:
             logger.info(f"Skipping classification — no pages crawled")
+            push_all_complete(str(crawl_session_id))
         
         return {
             'status': 'completed',
@@ -155,6 +180,9 @@ def classify_pages_task(self, crawl_session_id: str):
         crawl_session.classification_status = 'pending'
         crawl_session.save()
 
+        # ── WebSocket: classification started ─────────────────────
+        push_classification_started(str(crawl_session_id))
+
         logger.info(f"Calling FastAPI classify for session {crawl_session_id}")
 
         # Call FastAPI microservice
@@ -166,6 +194,12 @@ def classify_pages_task(self, crawl_session_id: str):
 
         response.raise_for_status()
         result = response.json()
+
+        # ── WebSocket: classification completed ───────────────────
+        push_classification_completed(
+            crawl_id=str(crawl_session_id),
+            pages_classified=result.get('pages_classified', 0),
+        )
 
         logger.info(
             f"Classification complete for {crawl_session.domain}: "
@@ -264,6 +298,9 @@ def detect_opportunities_task(self, crawl_session_id: str):
         crawl_session.opportunity_status = 'pending'
         crawl_session.save()
 
+        # ── WebSocket: opportunities started ──────────────────────
+        push_opportunities_started(str(crawl_session_id))
+
         logger.info(
             f"Calling FastAPI /opportunities/ for "
             f"session {crawl_session_id}"
@@ -278,6 +315,19 @@ def detect_opportunities_task(self, crawl_session_id: str):
         response.raise_for_status()
         result = response.json()
 
+        # Fetch executive summary to include in WebSocket event
+        crawl_session.refresh_from_db()
+
+        # ── WebSocket: opportunities completed ────────────────────
+        push_opportunities_completed(
+            crawl_id=str(crawl_session_id),
+            opportunities_found=result.get('opportunities_found', 0),
+            executive_summary=crawl_session.executive_summary or "",
+        )
+
+        # ── WebSocket: everything done ────────────────────────────
+        push_all_complete(str(crawl_session_id))
+        
         logger.info(
             f"Opportunity detection complete for "
             f"{crawl_session.domain}: "

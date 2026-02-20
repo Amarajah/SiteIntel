@@ -69,8 +69,8 @@ User → Next.js Frontend
          ↓              (stores crawl data)
     Celery Task
          ↓
-    Scrapy Spider → Trafilatura → spaCy
-         ↓                         (content extraction & NLP)
+    Scrapy Spider → Trafilatura
+         ↓                    (content extraction & NLP)
     Save to Database
          ↓
     FastAPI AI Service ← → OpenAI
@@ -87,6 +87,6 @@ User → Next.js Frontend
 - **Shared Database**: Both backends access same PostgreSQL instance
 - **Background Processing**: Celery handles long-running crawls
 - **Real-time Updates**: WebSockets provide live progress feedback
-- **Content Pipeline**: Scrapy/Playwright → Trafilatura → spaCy → OpenAI
+- **Content Pipeline**: Scrapy/Playwright → Trafilatura → OpenAI
 
 ---
