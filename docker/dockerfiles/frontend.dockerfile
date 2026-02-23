@@ -12,7 +12,10 @@ ARG APP_DIR=frontend
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 
 # Working directory
-WORKDIR /frontend
+WORKDIR /app
+
+# Create cache directory with wide permissions
+RUN mkdir -p /.cache && chmod -R 777 /.cache
 
 # Copy package files for caching
 COPY ${APP_DIR}/package.json ${APP_DIR}/pnpm-lock.yaml ./
@@ -24,20 +27,15 @@ RUN --mount=type=cache,target=/pnpm/store \
 # Copy project files
 COPY ${APP_DIR}/ .
 
-# Create non-root user (safe if group already exists)
-RUN addgroup -S nodejs || true && \
-    adduser -S -G nodejs nextjs || true && \
-    chown -R nextjs:nodejs /frontend
-
-# Switch to non-root user
-USER nextjs
+# Create .next directory with wide permissions
+RUN mkdir -p /app/.next && chmod -R 777 /app/.next
 
 # Expose port
 EXPOSE 3000
 
 # Healthcheck
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD node -e "require('http').get('http://localhost:3000', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
+    CMD wget --no-verbose --tries=1 --spider http://localhost:3000 || exit 1
 
 # Default command
 CMD ["pnpm", "run", "dev"]

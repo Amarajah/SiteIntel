@@ -110,6 +110,7 @@ services:
       context: ..
       dockerfile: docker/dockerfiles/frontend.dockerfile
     container_name: siteintel_frontend
+    user: "${UID:-1000}:${GID:-1000}" # Run as non-root user with fallback to 1000:1000
     command: pnpm dev --hostname 0.0.0.0
     volumes:
       - ../frontend:/app
@@ -118,8 +119,13 @@ services:
     ports:
       - "${FRONTEND_PORT}:3000"
     environment:
+      - HOME=/tmp
       - NEXT_PUBLIC_DJANGO_API=${NEXT_PUBLIC_DJANGO_API}
       - NEXT_PUBLIC_FASTAPI=${NEXT_PUBLIC_FASTAPI}
+      - NEXT_PUBLIC_WS_URL=${DJANGO_WS_URL}
+      - NEXT_PUBLIC_APP_NAME=SiteIntel
+      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - NODE_ENV=development
     depends_on:
       - django
       - fastapi
