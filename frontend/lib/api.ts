@@ -325,3 +325,66 @@ export const authAPI = {
     return api.get(API_ENDPOINTS.AUTH.ME);
   },
 };
+
+/**
+ * Crawls-specific API calls
+ */
+export const crawlsAPI = {
+  /**
+   * Get all crawls for authenticated user
+   */
+  list: async () => {
+    return api.get<{
+      count: number;
+      next: string | null;
+      previous: string | null;
+      results: any[];
+    }>(API_ENDPOINTS.CRAWLS.LIST);
+  },
+
+  /**
+   * Get single crawl details
+   */
+  get: async (id: string) => {
+    return api.get(API_ENDPOINTS.CRAWLS.DETAIL(id));
+  },
+
+  /**
+   * Create new crawl
+   */
+  create: async (data: {
+    domain: string;
+    max_pages?: number;
+    max_depth?: number;
+  }) => {
+    return api.post(API_ENDPOINTS.CRAWLS.CREATE, data);
+  },
+
+  /**
+   * Delete crawl
+   */
+  delete: async (id: string) => {
+    return api.delete(API_ENDPOINTS.CRAWLS.DELETE(id));
+  },
+
+  /**
+   * Get crawl insights (results page data)
+   */
+  insights: async (id: string) => {
+    return api.get(API_ENDPOINTS.CRAWLS.INSIGHTS(id));
+  },
+
+  /**
+   * Retry classification for failed crawl
+   */
+  retryClassification: async (id: string) => {
+    return api.post(API_ENDPOINTS.CRAWLS.RETRY_CLASSIFICATION(id));
+  },
+
+  /**
+   * Retry opportunity detection
+   */
+  retryOpportunities: async (id: string) => {
+    return api.post(API_ENDPOINTS.CRAWLS.RETRY_OPPORTUNITIES(id));
+  },
+};

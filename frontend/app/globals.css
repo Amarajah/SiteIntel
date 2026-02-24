@@ -6,9 +6,17 @@
   --navy-blue-light: #4564A8;
   --gray: #6b7280;
   --gray-light: #e5e7eb;
+  --gray-dark: #374151;
   --success: #10b981;
+  --success-light: #d1fae5;
   --warning: #f59e0b;
+  --warning-light: #fef3c7;
   --info: #3b82f6;
+  --info-light: #dbeafe;
+  --danger: #ef4444;
+  --danger-light: #fee2e2;
+  --red: #ef4444;
+  --red-light: #fef2f2;
 }
 
 @theme inline {
@@ -18,14 +26,340 @@
   --color-primary: var(--navy-blue);
   --color-gray: var(--gray);
   --color-gray-light: var(--gray-light);
+  --color-gray-dark: var(--gray-dark);
   --color-success: var(--success);
+  --color-success-light: var(--success-light);
   --color-warning: var(--warning);
+  --color-warning-light: var(--warning-light);
   --color-info: var(--info);
+  --color-info-light: var(--info-light);
+  --color-danger: var(--danger);
+  --color-danger-light: var(--danger-light);
+  --color-red: var(--red);
+  --color-red-light: var(--red-light);
   --font-sans: 'Inter', system-ui, sans-serif;
+  
+  /* Additional shades for red */
+  --color-red-50: #fef2f2;
+  --color-red-400: #f87171;
+  --color-red-600: #dc2626;
+}
+
+/* ============================================================================
+   Base Styles
+   ============================================================================ */
+
+* {
+  scroll-behavior: smooth;
 }
 
 body {
   background-color: white;
   color: var(--navy-blue);
   font-feature-settings: 'rlig' 1, 'calt' 1;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: var(--navy-blue);
+  font-weight: 600;
+}
+
+h1 {
+  font-size: 1.875rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+}
+
+h3 {
+  font-size: 1.25rem;
+}
+
+h4 {
+  font-size: 1.125rem;
+}
+
+@media (min-width: 768px) {
+  h1 { font-size: 2.25rem; }
+  h2 { font-size: 1.875rem; }
+  h3 { font-size: 1.5rem; }
+  h4 { font-size: 1.25rem; }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background-color: var(--gray-light);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--gray);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--gray-dark);
+}
+
+/* ============================================================================
+   Utility Classes
+   ============================================================================ */
+
+/* Button Styles */
+.btn {
+  padding: 0.5rem 1rem;
+  border-radius: 9999px;
+  font-weight: 500;
+  transition: all 200ms;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background-color: var(--navy-blue);
+  color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--navy-blue-dark);
+}
+
+.btn-secondary {
+  background-color: var(--gray-light);
+  color: var(--navy-blue);
+  border: 1px solid var(--gray-light);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--gray);
+  color: white;
+}
+
+.btn-danger {
+  background-color: var(--danger);
+  color: white;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: var(--red-600);
+}
+
+.btn-success {
+  background-color: var(--success);
+  color: white;
+}
+
+.btn-success:hover:not(:disabled) {
+  background-color: #059669;
+}
+
+/* Card Styles */
+.card {
+  background-color: white;
+  border: 1px solid var(--gray-light);
+  border-radius: 0.5rem;
+  padding: 1.5rem;
+}
+
+/* Input Styles */
+.input {
+  width: 100%;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--gray-light);
+  border-radius: 0.5rem;
+  transition: all 200ms;
+  color: var(--navy-blue);
+}
+
+.input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--navy-blue);
+  border-color: transparent;
+}
+
+.input::placeholder {
+  color: var(--gray);
+}
+
+.input:disabled {
+  background-color: var(--gray-light);
+  cursor: not-allowed;
+}
+
+.input-error {
+  border-color: var(--danger);
+}
+
+.input-error:focus {
+  box-shadow: 0 0 0 2px var(--danger);
+}
+
+/* Badge Styles */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.badge-success {
+  background-color: var(--success-light);
+  color: #047857;
+}
+
+.badge-warning {
+  background-color: var(--warning-light);
+  color: #b45309;
+}
+
+.badge-danger {
+  background-color: var(--danger-light);
+  color: #b91c1c;
+}
+
+.badge-info {
+  background-color: var(--info-light);
+  color: #1d4ed8;
+}
+
+.badge-gray {
+  background-color: var(--gray-light);
+  color: var(--gray-dark);
+}
+
+/* Loading Spinner */
+.spinner {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Link Styles */
+.link {
+  color: var(--navy-blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 200ms;
+}
+
+.link:hover {
+  color: var(--navy-blue-light);
+}
+
+/* Table Styles */
+.table {
+  width: 100%;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.table thead {
+  background-color: var(--gray-light);
+  color: var(--navy-blue);
+  font-weight: 600;
+}
+
+.table th {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--gray-light);
+}
+
+.table td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--gray-light);
+}
+
+.table tbody tr:hover {
+  background-color: var(--gray-light);
+}
+
+/* Alert Styles */
+.alert {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid;
+}
+
+.alert-success {
+  background-color: var(--success-light);
+  border-color: var(--success);
+  color: #047857;
+}
+
+.alert-warning {
+  background-color: var(--warning-light);
+  border-color: var(--warning);
+  color: #b45309;
+}
+
+.alert-danger {
+  background-color: var(--danger-light);
+  border-color: var(--danger);
+  color: #b91c1c;
+}
+
+.alert-info {
+  background-color: var(--info-light);
+  border-color: var(--info);
+  color: #1d4ed8;
+}
+
+/* ============================================================================
+   Text Truncation Utilities
+   ============================================================================ */
+
+.line-clamp-1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ============================================================================
+   Scrollbar Utilities
+   ============================================================================ */
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }
