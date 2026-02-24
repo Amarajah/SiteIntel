@@ -8,7 +8,6 @@
   --gray-light: #e5e7eb;
   --success: #10b981;
   --warning: #f59e0b;
-  --danger: #ef4444;
   --info: #3b82f6;
 }
 
@@ -21,7 +20,6 @@
   --color-gray-light: var(--gray-light);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --color-danger: var(--danger);
   --color-info: var(--info);
   --font-sans: 'Inter', system-ui, sans-serif;
 }
