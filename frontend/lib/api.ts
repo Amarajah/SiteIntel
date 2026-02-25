@@ -10,7 +10,7 @@
 
 import Cookies from 'js-cookie';
 import { API_ENDPOINTS } from './config';
-import type { APIError, APIResponse } from '@/types/api';
+import type { APIError, APIResponse, CreateCrawlResponse} from '@/types/api';
 
 // Cookie keys
 const ACCESS_TOKEN_KEY = 'access_token';
@@ -357,7 +357,7 @@ export const crawlsAPI = {
     max_pages?: number;
     max_depth?: number;
   }) => {
-    return api.post(API_ENDPOINTS.CRAWLS.CREATE, data);
+    return api.post<CreateCrawlResponse>(API_ENDPOINTS.CRAWLS.CREATE, data);
   },
 
   /**
