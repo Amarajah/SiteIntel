@@ -1,0 +1,295 @@
+'use client';
+
+/**
+ * Results Page
+ * * Features:
+ * - Stable WebSocket & Polling logic
+ * - Automatic fallback to polling on WS failure
+ * - Memoized callbacks to prevent re-render cycles
+ */
+
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import ProtectedRoute from '@/components/layout/ProtectedRoute';
+import useWebSocket from '@/lib/hooks/useWebSocket';
+import usePolling from '@/lib/hooks/usePolling';
+import { crawlsAPI } from '@/lib/api';
+import type { InsightsResponse } from '@/types/api';
+
+export default function ResultsPage() {
+  return (
+    <ProtectedRoute>
+      <ResultsContent />
+    </ProtectedRoute>
+  );
+}
+
+function ResultsContent() {
+  const params = useParams();
+  const router = useRouter();
+  const crawlId = params.id as string;
+
+  const [insights, setInsights] = useState<InsightsResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  
+  const [currentStep, setCurrentStep] = useState<string>('Initializing...');
+  const [pagesCrawled, setPagesCrawled] = useState<number>(0);
+  const [isComplete, setIsComplete] = useState(false);
+
+  const getStepMessage = useCallback((
+    status: string | undefined, 
+    classification: string | undefined, 
+    opportunity: string | undefined
+  ): string => {
+      // 1. High Priority: AI/Opportunity detection
+      if (opportunity === 'processing') return 'Detecting opportunities...';
+      if (classification === 'processing') return 'Analyzing pages with AI...';
+      
+      // 2. Medium Priority: Crawling
+      if (status === 'crawling') return 'Crawling pages...';
+      
+      // 3. Status logic for transitions
+      if (status === 'completed' && (classification === 'pending' || classification === 'not_started')) {
+          return 'Queueing AI Analysis...';
+      }
+      
+      if (status === 'pending' || classification === 'pending') return 'Preparing analysis...';
+      
+      return 'Initializing...';
+  }, []);
+
+  /**
+   * 1. INITIAL FETCH LOGIC
+   * Defined as a stable callback to be used in mount and WS completion
+   */
+  const fetchInsights = useCallback(async () => {
+    if (!crawlId) return;
+    try {
+      const response = await crawlsAPI.insights(crawlId);
+      if (response.data) {
+        const data = response.data as any; // Cast to any to access status fields
+        setInsights(data);
+        
+        // Update step immediately from DB state
+        setCurrentStep(getStepMessage(data.status, data.classification_status, data.opportunity_status));
+
+        if (data.classification_status === 'completed' && data.opportunity_status === 'completed') {
+          setIsComplete(true);
+          setCurrentStep('Complete');
+        }
+      }
+    } catch (err) {
+      setError('Failed to load crawl results');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [crawlId]);
+
+  /**
+   * 2. WEBSOCKET CALLBACKS
+   * Memoized to prevent useWebSocket from seeing "new" callbacks on every render
+   */
+  const wsCallbacks = useMemo(() => ({
+    onAuthSuccess: () => console.log('WebSocket authenticated'),
+    onCrawlStarted: (data: any) => {
+      setCurrentStep('Crawling pages...');
+      setPagesCrawled(data.pages_crawled || 0);
+    },
+    onCrawlCompleted: (data: any) => {
+      setCurrentStep(`Crawled ${data.pages_crawled} pages`);
+      setPagesCrawled(data.pages_crawled || 0);
+    },
+    onClassificationStarted: () => setCurrentStep('Analyzing pages with AI...'),
+    onClassificationCompleted: (data: any) => {
+      setCurrentStep(`Analyzed ${data.pages_classified} pages`);
+    },
+    onOpportunitiesStarted: () => setCurrentStep('Detecting opportunities...'),
+    onOpportunitiesCompleted: () => setCurrentStep('Analysis complete!'),
+    onAllComplete: () => {
+      setIsComplete(true);
+      fetchInsights();
+    },
+    onError: (data: any) => {
+      setError(data.message || 'WebSocket error occurred');
+    },
+  }), [fetchInsights]); // Only changes if fetchInsights changes
+
+  const { isConnected, error: wsError } = useWebSocket(crawlId, wsCallbacks);
+
+  /**
+   * 3. POLLING FALLBACK LOGIC
+   * Only enabled if WebSocket is disconnected/errored AND crawl isn't finished
+   */
+
+  const isInProgress = !insights 
+    || insights.classification_status !== 'completed' 
+    || insights.opportunity_status !== 'completed';
+  const shouldPoll = Boolean(isInProgress && (!isConnected || wsError));
+  
+  const pollingFetcher = useCallback(() => crawlsAPI.insights(crawlId), [crawlId]);
+
+  usePolling<InsightsResponse>(pollingFetcher, {
+    interval: 10000,
+    enabled: shouldPoll && !isComplete,
+    onSuccess: (response) => {
+      setInsights(response);
+      
+      // Use the helper. 
+      // We cast response as any temporarily if type is missing 'status'
+      const data = response as any; 
+      const nextStep = getStepMessage(
+        data.status, 
+        data.classification_status, 
+        data.opportunity_status
+      );
+      setCurrentStep(nextStep);
+
+      if (data.classification_status === 'completed' && data.opportunity_status === 'completed') {
+        setIsComplete(true);
+      }
+    },
+  });
+
+  // Load initial data on mount
+  useEffect(() => {
+    fetchInsights();
+  }, [fetchInsights]);
+
+  // --- RENDER LOGIC ---
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <div className="spinner border-navy-blue w-8 h-8 mb-4 mx-auto"></div>
+          <p className="text-gray">Loading results...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !insights) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div className="card max-w-md w-full text-center">
+          <div className="text-red-600 mb-4">
+            <svg className="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-navy-blue mb-2">Failed to Load Results</h3>
+          <p className="text-gray mb-6">{error}</p>
+          <div className="flex gap-2 justify-center">
+            <button onClick={fetchInsights} className="btn btn-secondary text-sm">Retry</button>
+            <Link href="/dashboard" className="btn btn-primary text-sm">Back to Dashboard</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isComplete && (isInProgress || !insights)) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <header className="bg-white border-b border-gray-light">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center justify-between h-16">
+              <Link href="/dashboard" className="text-navy-blue hover:text-navy-blue-light text-sm">
+                ← Back to Dashboard
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-navy-blue rounded-full mb-4">
+              <div className="spinner border-white w-8 h-8"></div>
+            </div>
+            <h1 className="text-2xl font-bold text-navy-blue mb-2">Analyzing Website</h1>
+            <p className="text-gray">Please wait while we analyze your website...</p>
+          </div>
+
+          <div className="card">
+            <div className="text-center">
+              <p className="text-lg font-medium text-navy-blue mb-2">{currentStep}</p>
+              {pagesCrawled > 0 && <p className="text-sm text-gray mb-4">{pagesCrawled} pages found</p>}
+
+              <div className="flex items-center justify-center gap-2 text-xs text-gray mt-6">
+                {isConnected ? (
+                  <><span className="w-2 h-2 bg-success rounded-full"></span>Connected (Live Updates)</>
+                ) : shouldPoll ? (
+                  <><span className="w-2 h-2 bg-warning rounded-full"></span>Polling for Updates</>
+                ) : (
+                  <><span className="w-2 h-2 bg-gray rounded-full"></span>Checking Status...</>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-8 space-y-3">
+              <div className={`flex items-center ${currentStep.includes('Crawling') ? 'text-navy-blue' : 'text-gray'}`}>
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${currentStep.includes('Crawl') || pagesCrawled > 0 ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
+                  {currentStep.includes('Crawl') || pagesCrawled > 0 ? '✓' : '1'}
+                </div>
+                <span className="text-sm font-medium">Crawling Website</span>
+              </div>
+              <div className={`flex items-center ${currentStep.includes('Analyzing') ? 'text-navy-blue' : 'text-gray'}`}>
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${currentStep.includes('Analyzed') ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
+                  {currentStep.includes('Analyzed') ? '✓' : '2'}
+                </div>
+                <span className="text-sm font-medium">AI Analysis</span>
+              </div>
+              <div className={`flex items-center ${currentStep.includes('opportunity') || currentStep.includes('Detecting') ? 'text-navy-blue' : 'text-gray'}`}>
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${isComplete ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
+                  {isComplete ? '✓' : '3'}
+                </div>
+                <span className="text-sm font-medium">Opportunity Detection</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-6 text-center">
+            <p className="text-sm text-gray">This usually takes 2-5 minutes. Please be patient.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-white border-b border-gray-light">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            <Link href="/dashboard" className="text-navy-blue hover:text-navy-blue-light text-sm">
+              ← Back to Dashboard
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="text-center py-12">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-success rounded-full mb-4">
+            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <h1 className="text-3xl font-bold text-navy-blue mb-2">Analysis Complete!</h1>
+          <p className="text-gray mb-8">
+            {insights?.total_classified || 0} pages analyzed • {insights?.total_opportunities || 0} opportunities found
+          </p>
+          
+          <div className="card max-w-2xl mx-auto">
+            <p className="text-gray">Full results display coming in Days 6-7!</p>
+            <p className="text-sm text-gray mt-4">
+              This will show: Executive Summary, Page Inventory Table, AI Classified Pages, and Opportunities
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

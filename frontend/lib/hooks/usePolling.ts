@@ -35,8 +35,6 @@ export default function usePolling<T>(
   const {
     interval = 10000,
     enabled = true,
-    onSuccess,
-    onError,
   } = options;
 
   const [data, setData] = useState<T | null>(null);
@@ -45,48 +43,57 @@ export default function usePolling<T>(
 
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const isMountedRef = useRef(true);
+  
+  // Store fetcher and options in Refs to prevent interval restarts
+  const fetcherRef = useRef(fetcher);
+  const optionsRef = useRef(options);
+
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+    optionsRef.current = options;
+  }, [fetcher, options]);
 
   /**
    * Fetch data once
    */
   const refetch = useCallback(async () => {
+    // Check enabled status from the actual prop to react to changes
     if (!enabled) return;
 
     setIsPolling(true);
     setError(null);
 
     try {
-      const response = await fetcher();
+      const response = await fetcherRef.current();
 
       if (!isMountedRef.current) return;
 
       if (response.data) {
         setData(response.data);
-        onSuccess?.(response.data);
+        optionsRef.current.onSuccess?.(response.data);
       } else {
         const errorMsg = response.error?.message || 'Failed to fetch data';
         setError(errorMsg);
-        onError?.(response.error);
+        optionsRef.current.onError?.(response.error);
       }
     } catch (err) {
       if (!isMountedRef.current) return;
       
       const errorMsg = err instanceof Error ? err.message : 'An error occurred';
       setError(errorMsg);
-      onError?.(err);
+      optionsRef.current.onError?.(err);
     } finally {
       if (isMountedRef.current) {
         setIsPolling(false);
       }
     }
-  }, [fetcher, enabled, onSuccess, onError]);
+  }, [enabled]); // Only depend on 'enabled'
 
   /**
-   * Start polling
+   * Start/Stop polling interval
    */
   useEffect(() => {
     if (!enabled) {
-      // Clear interval if polling is disabled
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
@@ -94,15 +101,12 @@ export default function usePolling<T>(
       return;
     }
 
-    // Fetch immediately on mount/enable
+    // Initial fetch
     refetch();
 
-    // Set up interval
-    intervalRef.current = setInterval(() => {
-      refetch();
-    }, interval);
+    // Setup interval
+    intervalRef.current = setInterval(refetch, interval);
 
-    // Cleanup
     return () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);

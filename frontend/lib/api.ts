@@ -10,7 +10,7 @@
 
 import Cookies from 'js-cookie';
 import { API_ENDPOINTS } from './config';
-import type { APIError, APIResponse, CreateCrawlResponse} from '@/types/api';
+import type { APIError, APIResponse, CreateCrawlResponse, InsightsResponse} from '@/types/api';
 
 // Cookie keys
 const ACCESS_TOKEN_KEY = 'access_token';
@@ -371,7 +371,7 @@ export const crawlsAPI = {
    * Get crawl insights (results page data)
    */
   insights: async (id: string) => {
-    return api.get(API_ENDPOINTS.CRAWLS.INSIGHTS(id));
+    return api.get<InsightsResponse>(API_ENDPOINTS.CRAWLS.INSIGHTS(id));
   },
 
   /**

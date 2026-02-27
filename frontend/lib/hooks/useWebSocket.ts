@@ -8,12 +8,6 @@
  * - Event listening with callbacks
  * - Auto-reconnect on disconnect (3 attempts)
  * - Clean disconnect on unmount
- * 
- * Usage:
- * const { isConnected, lastMessage } = useWebSocket(crawlId, {
- *   onCrawlStarted: (data) => console.log('Crawl started', data),
- *   onCrawlCompleted: (data) => console.log('Crawl completed', data),
- * });
  */
 
 import { useEffect, useRef, useState, useCallback } from 'react';
@@ -56,14 +50,23 @@ export default function useWebSocket(
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isAuthenticatedRef = useRef(false);
 
-  const MAX_RECONNECT_ATTEMPTS = 3;
-  const RECONNECT_DELAY = 3000; // 3 seconds
+  // Keep callbacks in a Ref so they don't trigger the 'connect' dependency
+  const callbacksRef = useRef(callbacks);
+  useEffect(() => {
+    callbacksRef.current = callbacks;
+  }, [callbacks]);
 
-  /**
-   * Connect to WebSocket
-   */
+  const MAX_RECONNECT_ATTEMPTS = 3;
+  const RECONNECT_DELAY = 3000;
+
   const connect = useCallback(() => {
-    if (!crawlId) return;
+    // Prevent multiple concurrent connection attempts
+    if (!crawlId || wsRef.current?.readyState === WebSocket.CONNECTING) return;
+    
+    // Clean up any existing connection before starting a new one
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
 
     setIsConnecting(true);
     setError(null);
@@ -76,7 +79,6 @@ export default function useWebSocket(
         console.log('WebSocket connected');
         setIsConnecting(false);
         
-        // Send authentication
         const token = getAccessToken();
         if (token) {
           ws.send(JSON.stringify({ type: 'auth', token }));
@@ -91,55 +93,59 @@ export default function useWebSocket(
           const message: WebSocketMessage = JSON.parse(event.data);
           setLastMessage(message);
 
-          // Handle message by type
+          // Use callbacksRef.current to avoid dependency issues
           switch (message.type) {
             case 'auth_success':
               isAuthenticatedRef.current = true;
               setIsConnected(true);
-              reconnectAttemptsRef.current = 0; // Reset on successful auth
-              callbacks.onAuthSuccess?.(message.data);
+              reconnectAttemptsRef.current = 0;
+              callbacksRef.current.onAuthSuccess?.(message.data);
               break;
 
             case 'auth_failed':
               setError('Authentication failed');
-              callbacks.onAuthFailed?.(message.data);
+              callbacksRef.current.onAuthFailed?.(message.data);
               ws.close();
               break;
 
             case 'crawl_started':
-              callbacks.onCrawlStarted?.(message.data);
+              callbacksRef.current.onCrawlStarted?.(message.data);
               break;
 
             case 'crawl_completed':
-              callbacks.onCrawlCompleted?.(message.data);
+              callbacksRef.current.onCrawlCompleted?.(message.data);
               break;
 
             case 'classification_started':
-              callbacks.onClassificationStarted?.(message.data);
+              callbacksRef.current.onClassificationStarted?.(message.data);
               break;
 
             case 'classification_completed':
-              callbacks.onClassificationCompleted?.(message.data);
+              callbacksRef.current.onClassificationCompleted?.(message.data);
               break;
 
             case 'opportunities_started':
-              callbacks.onOpportunitiesStarted?.(message.data);
+              callbacksRef.current.onOpportunitiesStarted?.(message.data);
               break;
 
             case 'opportunities_completed':
-              callbacks.onOpportunitiesCompleted?.(message.data);
+              callbacksRef.current.onOpportunitiesCompleted?.(message.data);
               break;
 
             case 'all_complete':
-              callbacks.onAllComplete?.(message.data);
-              // Close connection after completion
+              callbacksRef.current.onAllComplete?.(message.data);
               setTimeout(() => ws.close(), 1000);
               break;
 
             case 'ws_error':
               setError(message.data.message || 'WebSocket error');
-              callbacks.onError?.(message.data);
+              callbacksRef.current.onError?.(message.data);
               break;
+
+            case 'test':
+            // Heartbeat from the server, ignore/log it silently
+            console.debug('Server heartbeat received');
+            break;
 
             default:
               console.log('Unknown WebSocket message type:', message.type);
@@ -151,7 +157,10 @@ export default function useWebSocket(
 
       ws.onerror = (event) => {
         console.error('WebSocket error:', event);
-        setError('WebSocket connection error');
+        // No error state here if it's already closing to avoid loop feedback
+        if (ws.readyState !== WebSocket.CLOSED) {
+          setError('WebSocket connection error');
+        }
         setIsConnecting(false);
       };
 
@@ -160,17 +169,16 @@ export default function useWebSocket(
         setIsConnected(false);
         setIsConnecting(false);
         isAuthenticatedRef.current = false;
+        wsRef.current = null;
 
-        // Attempt reconnection if not intentional close
+        // Reconnection Logic
         if (event.code !== 1000 && reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
           reconnectAttemptsRef.current += 1;
-          console.log(`Reconnecting... Attempt ${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS}`);
-          
           reconnectTimeoutRef.current = setTimeout(() => {
             connect();
           }, RECONNECT_DELAY);
         } else if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-          setError('Failed to connect after multiple attempts. Using polling fallback.');
+          setError('Failed to connect after multiple attempts.');
         }
       };
 
@@ -180,7 +188,7 @@ export default function useWebSocket(
       setError('Failed to establish WebSocket connection');
       setIsConnecting(false);
     }
-  }, [crawlId, callbacks]);
+  }, [crawlId]); 
 
   /**
    * Disconnect WebSocket
@@ -188,10 +196,15 @@ export default function useWebSocket(
   const disconnect = useCallback(() => {
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
     }
 
     if (wsRef.current) {
-      wsRef.current.close(1000, 'Client disconnected');
+      // ONLY close if the state is CONNECTING or OPEN
+      if (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING) {
+        console.log('Closing WebSocket connection intentionally...');
+        wsRef.current.close(1000, 'Client disconnected');
+      }
       wsRef.current = null;
     }
 
@@ -199,14 +212,9 @@ export default function useWebSocket(
     isAuthenticatedRef.current = false;
   }, []);
 
-  // Connect on mount
   useEffect(() => {
     connect();
-
-    // Cleanup on unmount
-    return () => {
-      disconnect();
-    };
+    return () => disconnect();
   }, [connect, disconnect]);
 
   return {

@@ -134,6 +134,7 @@ export interface Page {
 // ============================================================================
 
 export interface InsightsResponse {
+  status?: string;
   // Classification data
   classification_status: ClassificationStatus;
   classification_message: string | null;
