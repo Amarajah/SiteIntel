@@ -95,11 +95,11 @@ function NewCrawlForm() {
     return null;
   };
 
+  // Function to parse error messages and provide user-friendly feedback
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-
-    // Validate form
+    
+    // Validate form first
     const validationError = validateForm();
     if (validationError) {
       setError(validationError);
@@ -107,28 +107,50 @@ function NewCrawlForm() {
     }
 
     setIsSubmitting(true);
+    setError('');
 
     try {
       const response = await crawlsAPI.create({
-        domain: formData.domain,
+        domain: formData.domain.trim(),
         max_pages: formData.max_pages,
         max_depth: formData.max_depth,
       });
 
       if (response.data) {
-        // Success - redirect to results page
-        const crawlId = response.data.id;
-        router.push(`/results/${crawlId}`);
+        router.push(`/results/${response.data.id}`);
       } else {
-        // Error from API
-        setError(response.error?.message || 'Failed to start crawl. Please try again.');
-        setIsSubmitting(false);
+        // Parse domain lock error to show minutes
+        let errorMessage = response.error?.message || 'Failed to start crawl';
+        
+        // Check if it's a domain lock error with time format
+        const timeMatch = errorMessage.match(/(\d+):(\d+):(\d+)/);
+        if (timeMatch) {
+          const hours = parseInt(timeMatch[1]);
+          const minutes = parseInt(timeMatch[2]);
+          const totalMinutes = hours * 60 + minutes;
+          errorMessage = `Domain was recently crawled. Please wait ${totalMinutes} more minutes before re-crawling.`;
+        }
+        
+        setError(errorMessage);
       }
-    } catch (err) {
-      setError('An unexpected error occurred. Please try again.');
+    } catch (err: any) {
+      let errorMessage = err.response?.data?.message || 'An unexpected error occurred';
+      
+      // Parse time format in catch block too
+      const timeMatch = errorMessage.match(/(\d+):(\d+):(\d+)/);
+      if (timeMatch) {
+        const hours = parseInt(timeMatch[1]);
+        const minutes = parseInt(timeMatch[2]);
+        const totalMinutes = hours * 60 + minutes;
+        errorMessage = `Domain was recently crawled. Please wait ${totalMinutes} more minutes before re-crawling.`;
+      }
+      
+      setError(errorMessage);
+    } finally {
       setIsSubmitting(false);
     }
   };
+
 
   return (
     <div className="min-h-screen bg-gray-50">

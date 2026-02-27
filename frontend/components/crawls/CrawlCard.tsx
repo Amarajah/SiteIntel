@@ -7,7 +7,7 @@
  * - Domain and status
  * - Page count and quality score
  * - Timestamp
- * - Action buttons (View, Delete, Re-crawl, Retry)
+ * - Smart action buttons based on crawl state
  */
 
 import { useState } from 'react';
@@ -76,10 +76,16 @@ export default function CrawlCard({ crawl, onDelete, onRecrawl, onRetry }: Crawl
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  // Calculate average quality score from opportunities data
-  const avgQualityScore = crawl.opportunities?.length > 0 
-    ? Math.round(crawl.opportunities.reduce((sum, opp) => sum + (opp.rank || 0), 0) / crawl.opportunities.length)
-    : null;
+  const crawlAny = crawl as any;
+
+  // Extract average quality score from executive summary
+  const extractQualityScore = (summary: string | undefined): number | null => {
+    if (!summary) return null;
+    const match = summary.match(/average quality score of (\d+)\/100/i);
+    return match ? parseInt(match[1]) : null;
+  };
+
+const avgQualityScore = extractQualityScore(crawlAny.executive_summary);
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -91,11 +97,27 @@ export default function CrawlCard({ crawl, onDelete, onRecrawl, onRetry }: Crawl
     }
   };
 
-  const handleRecrawl = () => {
+  const handleRecrawl = async () => {
+    // Check if domain is locked
+    const isLocked = crawlAny.is_domain_locked;
+    const lockExpiresAt = crawlAny.domain_lock_expires_at;
+    
+    if (isLocked && lockExpiresAt) {
+      const expiresDate = new Date(lockExpiresAt);
+      const now = new Date();
+      const minutesLeft = Math.ceil((expiresDate.getTime() - now.getTime()) / 60000);
+      
+      if (minutesLeft > 0) {
+        alert(`This domain was recently crawled. Please wait ${minutesLeft} more minutes before re-crawling.`);
+        return;
+      }
+    }
+    
+    // If not locked, proceed
     onRecrawl(crawl.domain);
   };
 
-  const handleRetry = () => {
+  const handleRetryClassification = () => {
     if (onRetry) {
       onRetry(crawl.id);
     }
@@ -103,6 +125,90 @@ export default function CrawlCard({ crawl, onDelete, onRecrawl, onRetry }: Crawl
 
   // Format date
   const formattedDate = format(new Date(crawl.created_at), 'MMM dd, yyyy h:mm a');
+
+  // Get smart action button based on crawl state
+  const getActionButton = () => {
+    // Case 1: Crawl failed (0 pages) - Show Re-crawl
+    if (crawl.status === 'failed' && crawl.pages_crawled === 0) {
+      return (
+        <button
+          onClick={handleRecrawl}
+          className="btn btn-secondary text-sm"
+          title="Start a new crawl for this domain"
+        >
+          Re-crawl
+        </button>
+      );
+    }
+
+    // Case 2: Completed crawl but classification failed - Show Retry Classification
+    if (
+      crawl.status === 'completed' && 
+      crawlAny.classification_status === 'failed' &&
+      onRetry
+    ) {
+      return (
+        <button
+          onClick={handleRetryClassification}
+          className="btn btn-warning text-sm"
+          title="Retry AI classification for crawled pages"
+        >
+          Retry Classification
+        </button>
+      );
+    }
+
+    // Case 3: Completed & classified - Check domain lock for Re-crawl
+    if (
+      crawl.status === 'completed' && 
+      crawlAny.classification_status === 'completed'
+    ) {
+      const isLocked = crawlAny.is_domain_locked;
+      const lockExpiresAt = crawlAny.domain_lock_expires_at;
+      
+      if (isLocked && lockExpiresAt) {
+        const expiresDate = new Date(lockExpiresAt);
+        const now = new Date();
+        const minutesLeft = Math.ceil((expiresDate.getTime() - now.getTime()) / 60000);
+        
+        if (minutesLeft > 0) {
+          return (
+            <button
+              disabled
+              className="btn btn-secondary text-sm opacity-50 cursor-not-allowed"
+              title={`Domain locked. Re-crawl available in ${minutesLeft} minutes`}
+            >
+              Re-crawl ({minutesLeft}m)
+            </button>
+          );
+        }
+      }
+      
+      return (
+        <button
+          onClick={handleRecrawl}
+          className="btn btn-secondary text-sm"
+          title="Start a new crawl for this domain"
+        >
+          Re-crawl
+        </button>
+      );
+    }
+
+    // Case 4: Completed but no classification status - Show Re-crawl
+    if (crawl.status === 'completed') {
+      return (
+        <button
+          onClick={handleRecrawl}
+          className="btn btn-secondary text-sm"
+        >
+          Re-crawl
+        </button>
+      );
+    }
+
+    return null;
+  };
 
   return (
     <div className="card hover:shadow-md transition-shadow">
@@ -162,7 +268,7 @@ export default function CrawlCard({ crawl, onDelete, onRecrawl, onRetry }: Crawl
       {/* Actions */}
       <div className="flex items-center gap-2 flex-wrap">
         {/* View Results (only for completed) */}
-        {crawl.status === 'completed' && (
+        {crawl.status === 'completed' && crawl.pages_crawled > 0 && (
           <Link
             href={`/results/${crawl.id}`}
             className="btn btn-primary text-sm"
@@ -181,38 +287,21 @@ export default function CrawlCard({ crawl, onDelete, onRecrawl, onRetry }: Crawl
           </Link>
         )}
 
-        {/* Re-crawl (only for completed) */}
-        {crawl.status === 'completed' && (
-          <button
-            onClick={handleRecrawl}
-            className="btn btn-secondary text-sm"
-          >
-            Re-crawl
-          </button>
-        )}
-
-        {/* Retry (only for failed) */}
-        {crawl.status === 'failed' && onRetry && (
-          <button
-            onClick={handleRetry}
-            className="btn btn-secondary text-sm"
-          >
-            Retry
-          </button>
-        )}
+        {/* Smart Action Button */}
+        {getActionButton()}
 
         {/* Delete */}
         {!showDeleteConfirm ? (
           <button
             onClick={() => setShowDeleteConfirm(true)}
-            className="btn btn-secondary text-sm ml-auto text-red-600 hover:bg-red-50"
+            className="btn btn-secondary text-sm ml-auto text-red-600"
             disabled={isDeleting}
           >
             Delete
           </button>
         ) : (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-sm text-gray">Are you sure?</span>
+          <div className="ml-auto flex items-center gap-2 min-h-10">
+            <span className="text-sm text-gray-500">Are you sure?</span>
             <button
               onClick={handleDelete}
               disabled={isDeleting}

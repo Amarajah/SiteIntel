@@ -135,6 +135,9 @@ export interface Page {
 
 export interface InsightsResponse {
   status?: string;
+  domain: string;
+  created_at: string;
+  total_pages: number;
   // Classification data
   classification_status: ClassificationStatus;
   classification_message: string | null;

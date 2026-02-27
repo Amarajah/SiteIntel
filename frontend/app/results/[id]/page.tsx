@@ -12,6 +12,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
+import ExecutiveSummary from '@/components/results/ExecutiveSummary';
 import useWebSocket from '@/lib/hooks/useWebSocket';
 import usePolling from '@/lib/hooks/usePolling';
 import { crawlsAPI } from '@/lib/api';
@@ -62,20 +63,34 @@ function ResultsContent() {
 
   /**
    * 1. INITIAL FETCH LOGIC
-   * Defined as a stable callback to be used in mount and WS completion
+   * Fetch both detail (domain/dates/pages) and insights (classification/opportunities)
    */
   const fetchInsights = useCallback(async () => {
     if (!crawlId) return;
     try {
-      const response = await crawlsAPI.insights(crawlId);
-      if (response.data) {
-        const data = response.data as any; // Cast to any to access status fields
-        setInsights(data);
+      // Fetch both endpoints in parallel
+      const [detailResponse, insightsResponse] = await Promise.all([
+        crawlsAPI.get(crawlId),
+        crawlsAPI.insights(crawlId)
+      ]);
+      
+      if (detailResponse.data && insightsResponse.data) {
+        // Merge both responses
+        const mergedData = {
+          ...detailResponse.data,
+          ...insightsResponse.data
+        };
+        setInsights(mergedData as any);
         
-        // Update step immediately from DB state
-        setCurrentStep(getStepMessage(data.status, data.classification_status, data.opportunity_status));
+        // Update step from detail response
+        const detail = detailResponse.data as any;
+        setCurrentStep(getStepMessage(
+          detail.status, 
+          detail.classification_status, 
+          detail.opportunity_status
+        ));
 
-        if (data.classification_status === 'completed' && data.opportunity_status === 'completed') {
+        if (detail.classification_status === 'completed' && detail.opportunity_status === 'completed') {
           setIsComplete(true);
           setCurrentStep('Complete');
         }
@@ -85,7 +100,7 @@ function ResultsContent() {
     } finally {
       setIsLoading(false);
     }
-  }, [crawlId]);
+  }, [crawlId, getStepMessage]);
 
   /**
    * 2. WEBSOCKET CALLBACKS
@@ -229,21 +244,26 @@ function ResultsContent() {
             </div>
 
             <div className="mt-8 space-y-3">
-              <div className={`flex items-center ${currentStep.includes('Crawling') ? 'text-navy-blue' : 'text-gray'}`}>
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${currentStep.includes('Crawl') || pagesCrawled > 0 ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
-                  {currentStep.includes('Crawl') || pagesCrawled > 0 ? '✓' : '1'}
+              {/* Step 1: Crawling */}
+              <div className={`flex items-center ${(insights as any)?.status === 'completed' || pagesCrawled > 0 ? 'text-navy-blue' : 'text-gray'}`}>
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${(insights as any)?.status === 'completed' || pagesCrawled > 0 ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
+                  {(insights as any)?.status === 'completed' || pagesCrawled > 0 ? '✓' : '1'}
                 </div>
                 <span className="text-sm font-medium">Crawling Website</span>
               </div>
-              <div className={`flex items-center ${currentStep.includes('Analyzing') ? 'text-navy-blue' : 'text-gray'}`}>
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${currentStep.includes('Analyzed') ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
-                  {currentStep.includes('Analyzed') ? '✓' : '2'}
+
+              {/* Step 2: AI Analysis */}
+              <div className={`flex items-center ${(insights as any)?.classification_status === 'completed' ? 'text-navy-blue' : (insights as any)?.classification_status === 'processing' ? 'text-navy-blue' : 'text-gray'}`}>
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${(insights as any)?.classification_status === 'completed' ? 'bg-navy-blue text-white' : (insights as any)?.classification_status === 'processing' ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
+                  {(insights as any)?.classification_status === 'completed' ? '✓' : (insights as any)?.classification_status === 'processing' ? '⟳' : '2'}
                 </div>
                 <span className="text-sm font-medium">AI Analysis</span>
               </div>
-              <div className={`flex items-center ${currentStep.includes('opportunity') || currentStep.includes('Detecting') ? 'text-navy-blue' : 'text-gray'}`}>
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${isComplete ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
-                  {isComplete ? '✓' : '3'}
+
+              {/* Step 3: Opportunity Detection */}
+              <div className={`flex items-center ${(insights as any)?.opportunity_status === 'completed' ? 'text-navy-blue' : (insights as any)?.opportunity_status === 'processing' ? 'text-navy-blue' : 'text-gray'}`}>
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${(insights as any)?.opportunity_status === 'completed' ? 'bg-navy-blue text-white' : (insights as any)?.opportunity_status === 'processing' ? 'bg-navy-blue text-white' : 'bg-gray-light'}`}>
+                  {(insights as any)?.opportunity_status === 'completed' ? '✓' : (insights as any)?.opportunity_status === 'processing' ? '⟳' : '3'}
                 </div>
                 <span className="text-sm font-medium">Opportunity Detection</span>
               </div>
@@ -271,23 +291,37 @@ function ResultsContent() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="text-center py-12">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-success rounded-full mb-4">
-            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-          <h1 className="text-3xl font-bold text-navy-blue mb-2">Analysis Complete!</h1>
-          <p className="text-gray mb-8">
-            {insights?.total_classified || 0} pages analyzed • {insights?.total_opportunities || 0} opportunities found
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold text-navy-blue mb-2">Analysis Complete</h1>
+          <p className="text-gray">
+            <a 
+              href={`https://${insights?.domain}`} 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="text-navy-blue hover:underline font-medium"
+            >
+              {insights?.domain || 'Website'}
+            </a>
+            {' • '}
+            Analyzed on {new Date(insights?.created_at || '').toLocaleDateString()}
           </p>
-          
-          <div className="card max-w-2xl mx-auto">
-            <p className="text-gray">Full results display coming in Days 6-7!</p>
-            <p className="text-sm text-gray mt-4">
-              This will show: Executive Summary, Page Inventory Table, AI Classified Pages, and Opportunities
-            </p>
-          </div>
+        </div>
+
+        <ExecutiveSummary
+          summary={insights?.executive_summary || 'No summary available'}
+          pagesCrawled={insights?.total_pages || 0}
+          opportunitiesFound={insights?.total_opportunities || 0}
+          averageQuality={90}
+          domain={insights?.domain || ''}
+        />
+
+        <div className="mt-8 card">
+          <h2 className="text-xl font-bold text-navy-blue mb-4">Coming Next</h2>
+          <ul className="space-y-2 text-gray">
+            <li>📊 Page Inventory Table (Day 6)</li>
+            <li>🏷️ AI Classifications (Day 7)</li>
+            <li>💡 Detailed Opportunities (Day 7)</li>
+          </ul>
         </div>
       </main>
     </div>

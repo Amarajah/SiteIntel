@@ -143,17 +143,20 @@ h4 {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background-color: var(--gray);
-  color: white;
+  background-color: var(--gray-light);
+  border-color: var(--gray);
+  color: var(--navy-blue);
 }
 
 .btn-danger {
-  background-color: var(--danger);
-  color: white;
+  background-color: #dc2626; 
+  color: white !important; 
+  border: 1px solid transparent;
 }
 
 .btn-danger:hover:not(:disabled) {
-  background-color: var(--red-600);
+  background-color: #b91c1c; 
+  color: white !important;
 }
 
 .btn-success {
