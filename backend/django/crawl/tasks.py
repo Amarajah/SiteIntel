@@ -1,17 +1,6 @@
 """
-Celery tasks for asynchronous crawling.
+Celery tasks - updated to use requests-based crawler.
 """
-
-from .ws_events import (
-    push_crawl_started,
-    push_crawl_completed,
-    push_classification_started,
-    push_classification_completed,
-    push_opportunities_started,
-    push_opportunities_completed,
-    push_all_complete,
-    push_error,
-)
 
 from celery import shared_task
 from django.utils import timezone
@@ -20,20 +9,14 @@ import logging
 import httpx
 
 from .models import CrawlSession, DomainCrawlLock
-from .spider import SpiderRunner
+from .crawler import CrawlerRunner
 from .duplicate_detector import detect_duplicates
-
 
 logger = logging.getLogger(__name__)
 
 FASTAPI_URL = "http://fastapi:8001"
 
 def check_fastapi_health() -> bool:
-    """
-    Quick health check before attempting classification.
-    Returns True if FastAPI is reachable, False otherwise.
-    Saves a wasted classification attempt if FastAPI is down.
-    """
     try:
         response = httpx.get(f"{FASTAPI_URL}/health", timeout=5.0)
         return response.status_code == 200
@@ -43,46 +26,46 @@ def check_fastapi_health() -> bool:
 @shared_task(bind=True, name='crawl.tasks.crawl_website')
 def crawl_website_task(self, crawl_session_id):
     """
-    Main crawl task - runs spider asynchronously.
-    
-    Args:
-        crawl_session_id: UUID of CrawlSession
-    
-    Returns:
-        dict with status and message
+    Main crawl task - uses requests-based crawler.
     """
+    # Import WebSocket events inside task
+    from .ws_events import (
+        push_crawl_started,
+        push_crawl_completed,
+        push_error,
+    )
     
     try:
-        # Load crawl session
         crawl_session = CrawlSession.objects.get(id=crawl_session_id)
         
         logger.info(f"Starting crawl for domain: {crawl_session.domain}")
         
-        # Update status to crawling
+        # Update status
         crawl_session.status = 'crawling'
         crawl_session.save()
 
-        # ── WebSocket: crawl started ──────────────────────────────
+        # Push WebSocket event
         push_crawl_started(
             crawl_id=str(crawl_session_id),
             domain=crawl_session.domain,
         )
         
-        # Run spider
-        runner = SpiderRunner(crawl_session)
+        # Run crawler
+        runner = CrawlerRunner(crawl_session)
         runner.run()
 
-        # IMPORTANT: reload updated values
+        # Reload updated values
         crawl_session.refresh_from_db()
         
-        # Detect duplicates after crawl completes
+        # Detect duplicates
         logger.info(f"Detecting duplicates for crawl: {crawl_session.id}")
         detect_duplicates(crawl_session)
         
-        # Mark as completed
-        crawl_session.mark_completed()
+        # Mark as completed (already done in runner, but ensure it)
+        if crawl_session.status != 'completed':
+            crawl_session.mark_completed()
         
-        # Create domain lock (30 minute cooldown)
+        # Create domain lock
         DomainCrawlLock.create_lock(
             user=crawl_session.created_by,
             domain=crawl_session.domain,
@@ -90,7 +73,7 @@ def crawl_website_task(self, crawl_session_id):
             cooldown_minutes=30
         )
         
-         # ── WebSocket: crawl completed ────────────────────────────
+        # Push WebSocket event
         push_crawl_completed(
             crawl_id=str(crawl_session_id),
             domain=crawl_session.domain,
@@ -104,13 +87,13 @@ def crawl_website_task(self, crawl_session_id):
             f"{crawl_session.pages_failed} failed)"
         )
         
-        # ── Trigger AI classification after crawl completes ───────
-        # Only classify if we actually crawled some pages
+        # Trigger AI classification
         if crawl_session.pages_crawled > 0:
             logger.info(f"Queuing classification for session {crawl_session_id}")
             classify_pages_task.delay(str(crawl_session_id))
         else:
             logger.info(f"Skipping classification — no pages crawled")
+            from .ws_events import push_all_complete
             push_all_complete(str(crawl_session_id))
         
         return {
@@ -123,16 +106,12 @@ def crawl_website_task(self, crawl_session_id):
     except CrawlSession.DoesNotExist:
         error_msg = f"CrawlSession {crawl_session_id} not found"
         logger.error(error_msg)
-        return {
-            'status': 'error',
-            'message': error_msg
-        }
+        return {'status': 'error', 'message': error_msg}
         
     except Exception as e:
         error_msg = str(e)
         logger.error(f"Crawl failed for {crawl_session_id}: {error_msg}", exc_info=True)
         
-        # Mark crawl as failed
         try:
             crawl_session = CrawlSession.objects.get(id=crawl_session_id)
             crawl_session.mark_failed(error_msg)
@@ -140,64 +119,51 @@ def crawl_website_task(self, crawl_session_id):
         except:
             pass
         
-        return {
-            'status': 'error',
-            'message': error_msg
-        }
+        return {'status': 'error', 'message': error_msg}
 
 @shared_task(
     bind=True,
     name='crawl.tasks.classify_pages',
     max_retries=3,
-    default_retry_delay=15,    # Wait 15s before retry (FastAPI may be temporarily down)
+    default_retry_delay=15,
 )
 def classify_pages_task(self, crawl_session_id: str):
-    """
-    AI classification task.
-    Fires automatically after crawl_website_task completes.
-    Also triggered manually via POST /api/crawls/{id}/retry_classification/
-
-    Retry strategy:
-      Attempt 1: immediately after crawl
-      Attempt 2: 15 seconds later
-      Attempt 3: 15 seconds after that
-      After 3 failures: classification_status = 'failed'
-    """
+    """AI classification task."""
+    from .ws_events import (
+        push_classification_started,
+        push_classification_completed,
+    )
+    
     try:
         crawl_session = CrawlSession.objects.get(id=crawl_session_id)
     except CrawlSession.DoesNotExist:
         logger.error(f"CrawlSession {crawl_session_id} not found for classification")
         return {'status': 'error', 'message': 'Session not found'}
 
-    # Early health check to avoid unnecessary retries if FastAPI is down
     if not check_fastapi_health():
         logger.warning(
-            f"FastAPI is unreachable — will retry "
+            f"FastAPI unreachable — retrying "
             f"(attempt {self.request.retries + 1}/{self.max_retries + 1})"
         )
         raise self.retry(exc=Exception("FastAPI health check failed"))
     
     try:
-        # Mark as pending so insights endpoint shows loading state
         crawl_session.classification_status = 'pending'
         crawl_session.save()
 
-        # ── WebSocket: classification started ─────────────────────
         push_classification_started(str(crawl_session_id))
 
         logger.info(f"Calling FastAPI classify for session {crawl_session_id}")
 
-        # Call FastAPI microservice
         response = httpx.post(
             f"{FASTAPI_URL}/classify",
             json={"crawl_session_id": crawl_session_id},
-            timeout=120.0,    # 5 pages × ~20s per OpenAI call = ~100s max
+            timeout=120.0,
         )
 
         response.raise_for_status()
         result = response.json()
 
-        # ── WebSocket: classification completed ───────────────────
         push_classification_completed(
             crawl_id=str(crawl_session_id),
             pages_classified=result.get('pages_classified', 0),
@@ -208,23 +174,16 @@ def classify_pages_task(self, crawl_session_id: str):
             f"{result.get('pages_classified')}/{result.get('pages_attempted')} pages"
         )
 
-        # ── ADD: trigger opportunity detection ────────────────────
         if result.get('pages_classified', 0) > 0:
-            logger.info(
-                f"Queuing opportunity detection for "
-                f"session {crawl_session_id}"
-            )
+            logger.info(f"Queuing opportunity detection for session {crawl_session_id}")
             detect_opportunities_task.delay(str(crawl_session_id))
         else:
-            logger.warning(
-                f"Skipping opportunity detection — "
-                f"no pages were classified"
-            )
+            logger.warning(f"Skipping opportunity detection — no pages classified")
 
         return {
-            'status':           'completed',
+            'status': 'completed',
             'pages_classified': result.get('pages_classified'),
-            'message':          result.get('message'),
+            'message': result.get('message'),
         }
 
     except httpx.TimeoutException:
@@ -244,11 +203,9 @@ def classify_pages_task(self, crawl_session_id: str):
             exc_info=True
         )
 
-        # If we've hit max retries, mark as failed
         if self.request.retries >= self.max_retries:
             logger.error(
-                f"Classification exhausted all retries for {crawl_session_id} "
-                f"— marking as failed"
+                f"Classification exhausted retries for {crawl_session_id} — marking failed"
             )
             try:
                 crawl_session.classification_status = 'failed'
@@ -266,33 +223,23 @@ def classify_pages_task(self, crawl_session_id: str):
     default_retry_delay=60,
 )
 def detect_opportunities_task(self, crawl_session_id: str):
-    """
-    Opportunity detection task.
-    Fires automatically after classify_pages_task completes.
-    Also triggered manually via POST /api/crawls/{id}/retry_opportunities/
-
-    Calls FastAPI POST /opportunities/ which:
-      - Reads ALL crawled pages
-      - Detects SEO patterns across entire site
-      - Generates executive summary (one OpenAI call)
-      - Writes results to CrawlSession
-    """
-
+    """Opportunity detection task."""
+    from .ws_events import (
+        push_opportunities_started,
+        push_opportunities_completed,
+        push_all_complete,
+    )
+    
     try:
         crawl_session = CrawlSession.objects.get(id=crawl_session_id)
     except CrawlSession.DoesNotExist:
-        logger.error(
-            f"CrawlSession {crawl_session_id} not found "
-            f"for opportunity detection"
-        )
+        logger.error(f"CrawlSession {crawl_session_id} not found for opportunity detection")
         return {'status': 'error', 'message': 'Session not found'}
 
-    # Health check before attempting
     if not check_fastapi_health():
         logger.warning(
-            f"FastAPI unreachable for opportunity detection — "
-            f"retrying (attempt {self.request.retries + 1}/"
-            f"{self.max_retries + 1})"
+            f"FastAPI unreachable for opportunities — retrying "
+            f"(attempt {self.request.retries + 1}/{self.max_retries + 1})"
         )
         raise self.retry(exc=Exception("FastAPI health check failed"))
 
@@ -300,74 +247,60 @@ def detect_opportunities_task(self, crawl_session_id: str):
         crawl_session.opportunity_status = 'pending'
         crawl_session.save()
 
-        # ── WebSocket: opportunities started ──────────────────────
         push_opportunities_started(str(crawl_session_id))
 
-        logger.info(
-            f"Calling FastAPI /opportunities/ for "
-            f"session {crawl_session_id}"
-        )
+        logger.info(f"Calling FastAPI /opportunities/ for session {crawl_session_id}")
 
         response = httpx.post(
             f"{FASTAPI_URL}/opportunities",
             json={"crawl_session_id": crawl_session_id},
-            timeout=60.0,    # Faster than classify — only one OpenAI call
+            timeout=60.0,
         )
 
         response.raise_for_status()
         result = response.json()
 
-        # Fetch executive summary to include in WebSocket event
         crawl_session.refresh_from_db()
 
-        # ── WebSocket: opportunities completed ────────────────────
         push_opportunities_completed(
             crawl_id=str(crawl_session_id),
             opportunities_found=result.get('opportunities_found', 0),
             executive_summary=crawl_session.executive_summary or "",
         )
 
-        # ── WebSocket: everything done ────────────────────────────
         push_all_complete(str(crawl_session_id))
         
         logger.info(
-            f"Opportunity detection complete for "
-            f"{crawl_session.domain}: "
+            f"Opportunity detection complete for {crawl_session.domain}: "
             f"{result.get('opportunities_found')} opportunities found"
         )
 
         return {
-            'status':               'completed',
-            'opportunities_found':  result.get('opportunities_found'),
-            'message':              result.get('message'),
+            'status': 'completed',
+            'opportunities_found': result.get('opportunities_found'),
+            'message': result.get('message'),
         }
 
     except httpx.TimeoutException:
         error_msg = "FastAPI opportunity detection timed out"
-        logger.warning(
-            f"{error_msg} for session {crawl_session_id} — retrying"
-        )
+        logger.warning(f"{error_msg} for session {crawl_session_id} — retrying")
         raise self.retry(exc=Exception(error_msg))
 
     except httpx.HTTPStatusError as e:
         error_msg = f"FastAPI returned {e.response.status_code}"
-        logger.warning(
-            f"{error_msg} for session {crawl_session_id} — retrying"
-        )
+        logger.warning(f"{error_msg} for session {crawl_session_id} — retrying")
         raise self.retry(exc=e)
 
     except Exception as e:
         error_msg = str(e)
         logger.error(
-            f"Opportunity detection failed for "
-            f"{crawl_session_id}: {error_msg}",
+            f"Opportunity detection failed for {crawl_session_id}: {error_msg}",
             exc_info=True
         )
 
         if self.request.retries >= self.max_retries:
             logger.error(
-                f"Opportunity detection exhausted all retries "
-                f"for {crawl_session_id} — marking as failed"
+                f"Opportunities exhausted retries for {crawl_session_id} — marking failed"
             )
             try:
                 crawl_session.opportunity_status = 'failed'
@@ -380,24 +313,15 @@ def detect_opportunities_task(self, crawl_session_id: str):
  
 @shared_task(name='crawl.tasks.cleanup_old_crawls')
 def cleanup_old_crawls():
-    """
-    Periodic task to delete crawls older than 60 days.
-    Runs daily at 2 AM (configured in celery.py).
-    """
-    
+    """Periodic task to delete crawls older than 60 days."""
     try:
         cutoff_date = timezone.now() - timedelta(days=60)
-        
-        # Find old crawls
         old_crawls = CrawlSession.objects.filter(created_at__lt=cutoff_date)
         count = old_crawls.count()
         
         if count > 0:
             logger.info(f"Deleting {count} crawl sessions older than 60 days")
-            
-            # Delete (cascades to pages)
             old_crawls.delete()
-            
             logger.info(f"Successfully deleted {count} old crawl sessions")
             
             return {
@@ -416,23 +340,14 @@ def cleanup_old_crawls():
     except Exception as e:
         error_msg = str(e)
         logger.error(f"Cleanup task failed: {error_msg}", exc_info=True)
-        return {
-            'status': 'error',
-            'message': error_msg
-        }
+        return {'status': 'error', 'message': error_msg}
 
 
 @shared_task(name='crawl.tasks.cleanup_expired_locks')
 def cleanup_expired_locks():
-    """
-    Clean up expired domain locks.
-    Can be run periodically or manually.
-    """
-    
+    """Clean up expired domain locks."""
     try:
         now = timezone.now()
-        
-        # Find expired locks
         expired_locks = DomainCrawlLock.objects.filter(locked_until__lt=now)
         count = expired_locks.count()
         
@@ -455,7 +370,4 @@ def cleanup_expired_locks():
     except Exception as e:
         error_msg = str(e)
         logger.error(f"Lock cleanup failed: {error_msg}", exc_info=True)
-        return {
-            'status': 'error',
-            'message': error_msg
-        }
+        return {'status': 'error', 'message': error_msg}

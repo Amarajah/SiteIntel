@@ -44,10 +44,8 @@ def push_event(crawl_id: str, event_type: str, data: dict = None):
     except Exception as e:
         # Never let WebSocket publishing crash a Celery task
         # If Redis is down, the crawl should still complete
-        logger.warning(
-            f"WebSocket event push failed ({event_type}): {e}"
-        )
-
+        logger.error(f"WebSocket event push failed ({event_type}): {e}", exc_info=True)
+        raise 
 
 # ── Convenience functions — one per event type ────────────────────
 
