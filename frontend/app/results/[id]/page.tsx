@@ -14,6 +14,7 @@ import Link from 'next/link';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import ExecutiveSummary from '@/components/results/ExecutiveSummary';
 import PageInventoryTable from '@/components/results/PageInventoryTable';
+import ClassifiedPages from '@/components/results/ClassifiedPages';
 import useWebSocket from '@/lib/hooks/useWebSocket';
 import usePolling from '@/lib/hooks/usePolling';
 import { crawlsAPI } from '@/lib/api';
@@ -329,6 +330,13 @@ function ResultsContent() {
         {pages.length > 0 && (
           <div className="mt-8">
             <PageInventoryTable pages={pages} />
+          </div>
+        )}
+
+        {/* AI Classified Pages */}
+        {(insights as any)?.classified_pages && (insights as any).classified_pages.length > 0 && (
+          <div className="mt-8">
+            <ClassifiedPages pages={(insights as any).classified_pages} />
           </div>
         )}
       </main>
