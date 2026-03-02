@@ -88,6 +88,12 @@ Respond ONLY with a valid JSON object in exactly this format (no markdown, no ex
   ]
 }}
 
+IMPORTANT: For quality_band, use these exact rules based on quality_score:
+- Score 90-100 → Excellent
+- Score 75-89 → Good  
+- Score 50-74 → Needs Work
+- Score 0-49 → Poor
+
 For seo_issues, use only these exact keys where applicable:
 missing_meta, duplicate_title, duplicate_meta, low_word_count, thin_content,
 missing_h1, multiple_h1, missing_alt_text, slow_response, poor_readability"""
