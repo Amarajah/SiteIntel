@@ -13,6 +13,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import ExecutiveSummary from '@/components/results/ExecutiveSummary';
+import PageInventoryTable from '@/components/results/PageInventoryTable';
 import useWebSocket from '@/lib/hooks/useWebSocket';
 import usePolling from '@/lib/hooks/usePolling';
 import { crawlsAPI } from '@/lib/api';
@@ -38,6 +39,7 @@ function ResultsContent() {
   const [currentStep, setCurrentStep] = useState<string>('Initializing...');
   const [pagesCrawled, setPagesCrawled] = useState<number>(0);
   const [isComplete, setIsComplete] = useState(false);
+  const [pages, setPages] = useState<any[]>([]);
 
   const getStepMessage = useCallback((
     status: string | undefined, 
@@ -69,9 +71,10 @@ function ResultsContent() {
     if (!crawlId) return;
     try {
       // Fetch both endpoints in parallel
-      const [detailResponse, insightsResponse] = await Promise.all([
+      const [detailResponse, insightsResponse, pagesResponse] = await Promise.all([
         crawlsAPI.get(crawlId),
-        crawlsAPI.insights(crawlId)
+        crawlsAPI.insights(crawlId),
+        crawlsAPI.pages(crawlId),
       ]);
       
       if (detailResponse.data && insightsResponse.data) {
@@ -81,7 +84,15 @@ function ResultsContent() {
           ...insightsResponse.data
         };
         setInsights(mergedData as any);
-        
+
+        // Set pages
+        if (pagesResponse.data) {
+          const pagesData = Array.isArray(pagesResponse.data) 
+            ? pagesResponse.data 
+            : (pagesResponse.data as any).results || [];
+          setPages(pagesData);
+        }
+                
         // Update step from detail response
         const detail = detailResponse.data as any;
         setCurrentStep(getStepMessage(
@@ -311,18 +322,15 @@ function ResultsContent() {
           summary={insights?.executive_summary || 'No summary available'}
           pagesCrawled={insights?.total_pages || 0}
           opportunitiesFound={insights?.total_opportunities || 0}
-          averageQuality={90}
           domain={insights?.domain || ''}
         />
 
-        <div className="mt-8 card">
-          <h2 className="text-xl font-bold text-navy-blue mb-4">Coming Next</h2>
-          <ul className="space-y-2 text-gray">
-            <li>📊 Page Inventory Table (Day 6)</li>
-            <li>🏷️ AI Classifications (Day 7)</li>
-            <li>💡 Detailed Opportunities (Day 7)</li>
-          </ul>
-        </div>
+        {/* Page Inventory Table */}
+        {pages.length > 0 && (
+          <div className="mt-8">
+            <PageInventoryTable pages={pages} />
+          </div>
+        )}
       </main>
     </div>
   );

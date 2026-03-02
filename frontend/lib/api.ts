@@ -350,6 +350,13 @@ export const crawlsAPI = {
   },
 
   /**
+   * Get all pages for a crawl
+   */
+  pages: async (id: string) => {
+    return api.get(API_ENDPOINTS.CRAWLS.PAGES(id));
+  },
+
+  /**
    * Create new crawl
    */
   create: async (data: {

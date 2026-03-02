@@ -37,6 +37,7 @@ export const API_ENDPOINTS = {
     INSIGHTS: (id: string) => `${API_URL}/api/crawls/${id}/insights/`,
     RETRY_CLASSIFICATION: (id: string) => `${API_URL}/api/crawls/${id}/retry_classification/`,
     RETRY_OPPORTUNITIES: (id: string) => `${API_URL}/api/crawls/${id}/retry_opportunities/`,
+    PAGES: (id: string) => `${API_URL}/api/crawls/${id}/pages/`,
   },
   
   // WebSocket
