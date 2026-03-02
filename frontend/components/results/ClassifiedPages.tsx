@@ -8,7 +8,6 @@
  * - Quality score badges
  * - Filter by classification type
  * - Expandable cards for details
- * - Navy blue theme matching app design
  */
 
 import { useState } from 'react';

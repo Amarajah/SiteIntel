@@ -15,6 +15,7 @@ import ProtectedRoute from '@/components/layout/ProtectedRoute';
 import ExecutiveSummary from '@/components/results/ExecutiveSummary';
 import PageInventoryTable from '@/components/results/PageInventoryTable';
 import ClassifiedPages from '@/components/results/ClassifiedPages';
+import Opportunities from '@/components/results/Opportunities';
 import useWebSocket from '@/lib/hooks/useWebSocket';
 import usePolling from '@/lib/hooks/usePolling';
 import { crawlsAPI } from '@/lib/api';
@@ -337,6 +338,13 @@ function ResultsContent() {
         {(insights as any)?.classified_pages && (insights as any).classified_pages.length > 0 && (
           <div className="mt-8">
             <ClassifiedPages pages={(insights as any).classified_pages} />
+          </div>
+        )}
+
+        {/* Opportunities */}
+        {insights?.opportunities && insights.opportunities.length > 0 && (
+          <div className="mt-8">
+            <Opportunities opportunities={insights.opportunities} />
           </div>
         )}
       </main>
