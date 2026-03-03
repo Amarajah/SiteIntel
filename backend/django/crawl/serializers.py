@@ -103,6 +103,7 @@ class CrawlSessionSerializer(serializers.ModelSerializer):
             'created_by_email',
             'classification_status',
             'opportunity_status',   
+            'share_token',
         ]
         read_only_fields = [
             'id',

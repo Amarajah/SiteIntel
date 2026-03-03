@@ -3,7 +3,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 from datetime import timedelta
-
+import secrets
 
 class CrawlSession(models.Model):
     """
@@ -88,7 +88,16 @@ class CrawlSession(models.Model):
         ],
         help_text="Tracks opportunity detection progress"
     )
-        
+
+    # Field to store unique token for public sharing of crawl results
+    share_token = models.CharField(
+        max_length=32, 
+        # unique=True, 
+        blank=True,
+        help_text="Unique token for public sharing",
+        db_index=True 
+    )  
+
     class Meta:
             ordering = ['-created_at']
             indexes = [
@@ -111,6 +120,12 @@ class CrawlSession(models.Model):
         self.error_message = error_msg
         self.failed_at = timezone.now()
         self.save()
+
+    def save(self, *args, **kwargs):
+        # Auto-generate share token on creation
+        if not self.share_token:
+            self.share_token = secrets.token_urlsafe(16)
+        super().save(*args, **kwargs)
 
 
 class Page(models.Model):

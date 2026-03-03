@@ -185,6 +185,22 @@ function ResultsContent() {
     fetchInsights();
   }, [fetchInsights]);
 
+  // Add state for copy feedback
+  const [copied, setCopied] = useState(false);
+
+  // Add copy function
+  const handleCopyShareLink = async () => {
+    const shareUrl = `${window.location.origin}/share/${(insights as any)?.share_token}`;
+    
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      alert('Failed to copy link');
+    }
+  };
+
   // --- RENDER LOGIC ---
 
   if (isLoading) {
@@ -299,6 +315,25 @@ function ResultsContent() {
             <Link href="/dashboard" className="text-navy-blue hover:text-navy-blue-light text-sm">
               ← Back to Dashboard
             </Link>
+
+            {/* Share Button */}
+            {(insights as any)?.share_token && (
+              <button
+                onClick={handleCopyShareLink}
+                className="btn btn-secondary text-sm flex items-center gap-2"
+              >
+                {copied ? (
+                  <>✓ Copied!</>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                    </svg>
+                    Share Results
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -347,6 +382,38 @@ function ResultsContent() {
             <Opportunities opportunities={insights.opportunities} />
           </div>
         )}
+
+        {/* Share Results Footer */}
+        <div className="mt-12 card bg-gray-50 border-2 border-gray-light">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div>
+              <h3 className="text-lg font-semibold text-navy-blue mb-1">You Can Share These Results!</h3>
+              <p className="text-sm text-gray">
+                Anyone with the shared link can view this analysis without signing in
+              </p>
+            </div>
+            <button
+              onClick={handleCopyShareLink}
+              className="btn btn-primary flex items-center gap-2 whitespace-nowrap hover:scale-110 transition-transform"
+            >
+              {copied ? (
+                <>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                  Link Copied!
+                </>
+              ) : (
+                <>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                  </svg>
+                  Copy Share Link
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </main>
     </div>
   );

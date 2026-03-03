@@ -10,6 +10,9 @@ from rest_framework.pagination import PageNumberPagination
 from django.utils import timezone
 from django.db.models import Sum
 
+from rest_framework.permissions import AllowAny
+from rest_framework import status as http_status
+
 from .models import CrawlSession, Page, DomainCrawlLock
 from .serializers import (
     CrawlSessionSerializer,
@@ -488,3 +491,64 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
             'opportunity_status':   'pending',
             'crawl_id':             str(crawl_session.id),
         })
+    
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_crawl_view(request, share_token):
+    """
+    Public endpoint for shared crawl results.
+    GET /api/share/{token}/
+    Returns full crawl data including insights and pages.
+    """
+    try:
+        crawl = CrawlSession.objects.get(share_token=share_token)
+    except CrawlSession.DoesNotExist:
+        return Response(
+            {'error': 'Shared crawl not found'},
+            status=http_status.HTTP_404_NOT_FOUND
+        )
+    
+    # Get full crawl details
+    detail_serializer = CrawlSessionDetailSerializer(crawl)
+    
+    # Get insights
+    insights_data = build_insights_response(crawl)
+    
+    # Get all pages
+    pages = Page.objects.filter(crawl_session=crawl)
+    pages_serializer = PageSerializer(pages, many=True)
+    
+    return Response({
+        'crawl': detail_serializer.data,
+        'insights': insights_data,
+        'pages': pages_serializer.data,
+    })
+
+
+def build_insights_response(crawl):
+    """Helper to build insights data (reused from insights action)"""
+    if crawl.classification_status == 'completed':
+        classified_pages = Page.objects.filter(
+            crawl_session=crawl,
+            classified_at__isnull=False
+        ).order_by('quality_score')
+        pages_data = PageInsightSerializer(classified_pages, many=True).data
+    else:
+        pages_data = []
+    
+    if crawl.opportunity_status == 'completed':
+        opportunities = crawl.opportunities or []
+        executive_summary = crawl.executive_summary or ""
+    else:
+        opportunities = []
+        executive_summary = ""
+    
+    return {
+        'classification_status': crawl.classification_status,
+        'classified_pages': pages_data,
+        'total_classified': len(pages_data),
+        'opportunity_status': crawl.opportunity_status,
+        'opportunities': opportunities,
+        'total_opportunities': len(opportunities),
+        'executive_summary': executive_summary,
+    }
