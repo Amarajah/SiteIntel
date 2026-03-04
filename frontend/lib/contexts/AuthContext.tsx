@@ -29,8 +29,10 @@ interface AuthContextType {
     username: string;
     email: string;
     password: string;
+    password2?: string;
     first_name?: string;
     last_name?: string;
+    website?: string;
   }) => Promise<{
     success: boolean;
     error?: string;
@@ -117,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string;
     first_name?: string;
     last_name?: string;
+    website?: string;
   }) => {
     try {
       const response = await authAPI.register(data);

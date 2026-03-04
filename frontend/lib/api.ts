@@ -299,8 +299,10 @@ export const authAPI = {
     username: string;
     email: string;
     password: string;
+    password2?: string;
     first_name?: string;
     last_name?: string;
+    website?: string;
   }) => {
     return api.post(API_ENDPOINTS.AUTH.REGISTER, data);
   },

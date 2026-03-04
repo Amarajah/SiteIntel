@@ -12,6 +12,12 @@ from .serializers import (
     UserSerializer
 )
 
+from crawl.rate_limit import (
+    check_rate_limit,
+    increment_rate_limit,
+    check_honeypot,
+    format_time_remaining,
+)
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
@@ -26,8 +32,13 @@ def register_view(request):
         "password": "securepass123",
         "password2": "securepass123",
         "first_name": "John",  (optional)
-        "last_name": "Doe"     (optional)
+        "last_name": "Doe",    (optional)
+        "website": ""          (honeypot - must be empty)
     }
+    
+    Protection:
+    - Honeypot field to catch bots
+    - IP rate limiting (3 attempts per hour)
     
     Returns: {
         "user": {...},
@@ -39,51 +50,76 @@ def register_view(request):
     }
     """
     
+    # ── STEP 1: Check honeypot (catches bots) ──
+    if check_honeypot(request, field_name='website'):
+        # Bot detected - return generic error (don't reveal we caught them)
+        return Response(
+            {'error': 'Invalid submission. Please try again.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    # ── STEP 2: Check IP rate limit ──
+    is_allowed, attempts_left, reset_time = check_rate_limit(request, action='signup')
+    
+    if not is_allowed:
+        time_remaining = format_time_remaining(reset_time)
+        return Response(
+            {
+                'error': 'Too many signup attempts',
+                'message': f'You have exceeded the maximum number of signup attempts. Please try again in {time_remaining}.',
+                'retry_after': reset_time,
+            },
+            status=status.HTTP_429_TOO_MANY_REQUESTS
+        )
+    
+    # ── STEP 3: Validate registration data ──
     serializer = RegisterSerializer(data=request.data)
     
-    if serializer.is_valid():
-        # Create user
-        user = serializer.save()
-        
-        # Generate JWT tokens
-        refresh = RefreshToken.for_user(user)
-        
-        # Prepare response
-        response_data = {
-            'user': UserSerializer(user).data,
-            'tokens': {
-                'access': str(refresh.access_token),
-                'refresh': str(refresh)
-            },
-            'message': 'Registration successful'
-        }
-        
-        # Create response
-        response = Response(response_data, status=status.HTTP_201_CREATED)
-        
-        # Set tokens in httpOnly cookies (secure, can't be accessed by JavaScript)
-        response.set_cookie(
-            key='access_token',
-            value=str(refresh.access_token),
-            httponly=True,
-            secure=False,  # Set to True in production with HTTPS!
-            samesite='Lax',
-            max_age=3600  # 1 hour
-        )
-        
-        response.set_cookie(
-            key='refresh_token',
-            value=str(refresh),
-            httponly=True,
-            secure=False,  # Set to True in production with HTTPS!
-            samesite='Lax',
-            max_age=604800  # 7 days
-        )
-        
-        return response
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
+    # ── STEP 4: Increment rate limit counter (before creating user) ──
+    increment_rate_limit(request, action='signup')
+    
+    # ── STEP 5: Create user ──
+    user = serializer.save()
+    
+    # ── STEP 6: Generate JWT tokens ──
+    refresh = RefreshToken.for_user(user)
+    
+    # Prepare response
+    response_data = {
+        'user': UserSerializer(user).data,
+        'tokens': {
+            'access': str(refresh.access_token),
+            'refresh': str(refresh)
+        },
+        'message': 'Registration successful'
+    }
+    
+    # Create response
+    response = Response(response_data, status=status.HTTP_201_CREATED)
+    
+    # Set tokens in httpOnly cookies (secure, can't be accessed by JavaScript)
+    response.set_cookie(
+        key='access_token',
+        value=str(refresh.access_token),
+        httponly=True,
+        secure=False,  # Set to True in production with HTTPS!
+        samesite='Lax',
+        max_age=3600  # 1 hour
+    )
+    
+    response.set_cookie(
+        key='refresh_token',
+        value=str(refresh),
+        httponly=True,
+        secure=False,  # Set to True in production with HTTPS!
+        samesite='Lax',
+        max_age=604800  # 7 days
+    )
+    
+    return response
 
 @api_view(['POST'])
 @permission_classes([AllowAny])

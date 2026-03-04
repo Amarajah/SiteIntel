@@ -10,7 +10,7 @@ export default function RegisterPage() {
   const { register, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [formData, setFormData] = useState({
-    username: '', email: '', password: '', confirmPassword: '', first_name: '', last_name: '',
+    username: '', email: '', password: '', confirmPassword: '', first_name: '', last_name: '', website: '',
   });
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -46,8 +46,10 @@ export default function RegisterPage() {
         username: formData.username,
         email: formData.email,
         password: formData.password,
+        password2: formData.confirmPassword,
         first_name: formData.first_name || undefined,
         last_name: formData.last_name || undefined,
+        website: formData.website,
       });
       if (result.success) {
         router.push('/login?registered=true');
@@ -114,6 +116,24 @@ export default function RegisterPage() {
                 />
               </div>
             ))}
+
+            {/* Honeypot field - hidden from humans, visible to bots */}
+            <input
+              type="text"
+              name="website"
+              value={formData.website}
+              onChange={handleChange}
+              tabIndex={-1}
+              autoComplete="off"
+              style={{
+                position: 'absolute',
+                left: '-9999px',
+                top: '-9999px',
+                width: '1px',
+                height: '1px',
+              }}
+              aria-hidden="false"
+            />
 
             <button
               type="submit"
