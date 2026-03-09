@@ -15,4 +15,5 @@ router.register(r'', views.CrawlSessionViewSet, basename='crawlsession')
 urlpatterns = [
     path('', include(router.urls)),
     path('share/<str:share_token>/', views.public_crawl_view, name='public-crawl'), 
+    path('share/<str:share_token>/export-pdf/', views.public_crawl_pdf, name='public-crawl-pdf'),
 ]

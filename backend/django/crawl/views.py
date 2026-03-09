@@ -23,7 +23,11 @@ from .serializers import (
     PageInsightSerializer,
 )
 from .tasks import crawl_website_task, classify_pages_task, detect_opportunities_task
+from django.http import HttpResponse
+import logging
+from .services.pdf_generator import PDFReportGenerator
 
+logger = logging.getLogger(__name__)
 
 class StandardResultsSetPagination(PageNumberPagination):
     """Standard pagination - 20 items per page"""
@@ -394,6 +398,82 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
             'executive_summary':      executive_summary,
             'retry_opportunities_available': crawl_session.opportunity_status == 'failed',
         })
+    
+    @action(detail=True, methods=['get'], url_path='export-pdf')
+    def export_pdf(self, request, pk=None):
+        """
+        Export crawl results as PDF report.
+        
+        GET /api/crawls/{id}/export-pdf/
+        
+        Returns: PDF file download
+        """
+        crawl_session = self.get_object()
+        
+        # Check if crawl is complete
+        if crawl_session.status != 'completed':
+            return Response(
+                {'error': 'Crawl not complete', 'message': 'Please wait for the crawl to finish before exporting.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Check if classification is complete
+        if crawl_session.classification_status != 'completed':
+            return Response(
+                {'error': 'Analysis not complete', 'message': 'Please wait for AI analysis to finish before exporting.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            # Get crawl data
+            crawl_data = CrawlSessionDetailSerializer(crawl_session).data
+            
+            # Get insights data (reuse insights logic)
+            if crawl_session.classification_status == 'completed':
+                classified_pages = Page.objects.filter(
+                    crawl_session=crawl_session,
+                    classified_at__isnull=False
+                ).order_by('-quality_score')
+                pages_data = PageInsightSerializer(classified_pages, many=True).data
+            else:
+                pages_data = []
+            
+            if crawl_session.opportunity_status == 'completed':
+                opportunities = crawl_session.opportunities or []
+                executive_summary = crawl_session.executive_summary or ""
+            else:
+                opportunities = []
+                executive_summary = ""
+            
+            insights_data = {
+                'classification_status': crawl_session.classification_status,
+                'classified_pages': pages_data,
+                'opportunity_status': crawl_session.opportunity_status,
+                'opportunities': opportunities,
+                'executive_summary': executive_summary,
+            }
+            
+            # Get all pages
+            pages = Page.objects.filter(crawl_session=crawl_session)
+            pages_serializer = PageSerializer(pages, many=True)
+            
+            # Generate PDF
+            generator = PDFReportGenerator(crawl_data, insights_data, pages_serializer.data)
+            pdf_buffer = generator.generate()
+            
+            # Create response
+            response = HttpResponse(pdf_buffer, content_type='application/pdf')
+            filename = f"siteintel-report-{crawl_session.domain}-{crawl_session.created_at.strftime('%Y%m%d')}.pdf"
+            response['Content-Disposition'] = f'attachment; filename="{filename}"'
+            
+            return response
+            
+        except Exception as e:
+            logger.error(f"PDF generation failed for crawl {pk}: {e}")
+            return Response(
+                {'error': 'PDF generation failed', 'message': str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     @action(detail=True, methods=['post'])
     def retry_classification(self, request, pk=None):
@@ -552,3 +632,70 @@ def build_insights_response(crawl):
         'total_opportunities': len(opportunities),
         'executive_summary': executive_summary,
     }
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_crawl_pdf(request, share_token):
+    """
+    Export shared crawl results as PDF (no auth required).
+    
+    GET /api/share/{token}/export-pdf/
+    
+    Returns: PDF file download
+    """
+    try:
+        crawl = CrawlSession.objects.get(share_token=share_token)
+    except CrawlSession.DoesNotExist:
+        return Response(
+            {'error': 'Shared crawl not found'},
+            status=http_status.HTTP_404_NOT_FOUND
+        )
+    
+    # Check if crawl is complete
+    if crawl.status != 'completed' or crawl.classification_status != 'completed':
+        return Response(
+            {'error': 'Analysis not complete'},
+            status=http_status.HTTP_400_BAD_REQUEST
+        )
+    
+    try:
+        # Get crawl data
+        from .serializers import CrawlSessionDetailSerializer, PageSerializer, PageInsightSerializer
+        crawl_data = CrawlSessionDetailSerializer(crawl).data
+        
+        # Get insights
+        classified_pages = Page.objects.filter(
+            crawl_session=crawl,
+            classified_at__isnull=False
+        ).order_by('-quality_score')
+        pages_data = PageInsightSerializer(classified_pages, many=True).data
+        
+        opportunities = crawl.opportunities or []
+        executive_summary = crawl.executive_summary or ""
+        
+        insights_data = {
+            'classified_pages': pages_data,
+            'opportunities': opportunities,
+            'executive_summary': executive_summary,
+        }
+        
+        # Get all pages
+        pages = Page.objects.filter(crawl_session=crawl)
+        pages_serializer = PageSerializer(pages, many=True)
+        
+        # Generate PDF
+        generator = PDFReportGenerator(crawl_data, insights_data, pages_serializer.data)
+        pdf_buffer = generator.generate()
+        
+        # Create response
+        response = HttpResponse(pdf_buffer, content_type='application/pdf')
+        filename = f"siteintel-report-{crawl.domain}-{crawl.created_at.strftime('%Y%m%d')}.pdf"
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        
+        return response
+        
+    except Exception as e:
+        return Response(
+            {'error': 'PDF generation failed', 'message': str(e)},
+            status=http_status.HTTP_500_INTERNAL_SERVER_ERROR
+        )

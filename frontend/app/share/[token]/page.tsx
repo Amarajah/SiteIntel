@@ -21,6 +21,7 @@ export default function PublicSharePage() {
   const [data, setData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
 
   useEffect(() => {
     const fetchPublicCrawl = async () => {
@@ -42,6 +43,33 @@ export default function PublicSharePage() {
 
     fetchPublicCrawl();
   }, [token]);
+
+  const handleDownloadPDF = async () => {
+  setIsDownloadingPDF(true);
+  try {
+    const response = await fetch(`http://localhost:3002/api/crawls/share/${token}/export-pdf/`);
+
+    if (!response.ok) {
+      alert('Failed to generate PDF');
+      return;
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `siteintel-report-${data?.crawl?.domain}-${new Date().toISOString().split('T')[0]}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+  } catch (error) {
+    console.error('PDF download failed:', error);
+    alert('Failed to download PDF');
+  } finally {
+    setIsDownloadingPDF(false);
+  }
+};
 
   if (isLoading) {
     return (
@@ -85,6 +113,26 @@ export default function PublicSharePage() {
               </div>
               <span className="font-semibold text-navy-blue">SiteIntel</span>
             </div>
+            {/* PDF Download Button */}
+          <button
+            onClick={handleDownloadPDF}
+            disabled={isDownloadingPDF}
+            className="btn btn-secondary text-sm flex items-center gap-2 hover:scale-105 transition-transform disabled:opacity-50"
+          >
+            {isDownloadingPDF ? (
+              <>
+                <div className="spinner border-navy-blue w-4 h-4"></div>
+                Generating...
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Download PDF
+              </>
+            )}
+          </button>
             <span className="text-sm text-gray">Shared Results</span>
           </div>
         </div>
@@ -135,6 +183,29 @@ export default function PublicSharePage() {
             <Opportunities opportunities={insights.opportunities} />
           </div>
         )}
+
+        {/* PDF Download Button */}
+        <div className="flex justify-end mt-8">
+          <button
+            onClick={handleDownloadPDF}
+            disabled={isDownloadingPDF}
+            className="btn btn-secondary text-sm flex items-center gap-2 hover:scale-105 transition-transform disabled:opacity-50 ml-auto"
+          >
+            {isDownloadingPDF ? (
+              <>
+                <div className="spinner border-navy-blue w-4 h-4"></div>
+                Generating...
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Download PDF
+              </>
+            )}
+          </button>
+        </div>
 
         {/* CTA for Visitors */}
         <div className="mt-12 card bg-navy-blue text-white text-center">
