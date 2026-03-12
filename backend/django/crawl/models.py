@@ -25,7 +25,7 @@ class CrawlSession(models.Model):
     
     # Crawl Configuration
     domain = models.CharField(max_length=255)
-    max_pages = models.IntegerField(default=50)
+    max_pages = models.IntegerField(default=200)
     max_depth = models.IntegerField(default=2)
     
     # Status Tracking

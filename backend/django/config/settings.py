@@ -198,7 +198,7 @@ CELERY_TASK_ACKS_LATE = True           # Only mark task done after completion
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # Don't grab more tasks than workers
 
 # Crawl Settings
-CRAWL_MAX_PAGES = 50
+CRAWL_MAX_PAGES = 200
 CRAWL_MAX_DEPTH = 2
 CRAWL_RATE_LIMIT_PER_HOUR = 10
 DOMAIN_RECRAWL_COOLDOWN_MINUTES = 30

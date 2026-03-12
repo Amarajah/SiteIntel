@@ -70,7 +70,7 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         POST /api/crawls/
         Body: {
             "domain": "example.com",
-            "max_pages": 50,
+            "max_pages": 200,
             "max_depth": 2
         }
         """
@@ -128,7 +128,7 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         # Create crawl session
         crawl_session = CrawlSession.objects.create(
             domain=domain,
-            max_pages=serializer.validated_data.get('max_pages', 50),
+            max_pages=serializer.validated_data.get('max_pages', 200),
             max_depth=serializer.validated_data.get('max_depth', 2),
             created_by=request.user,
             status='pending',
@@ -152,12 +152,10 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def pages(self, request, pk=None):
         """
-        Get all pages for a crawl session.
+        Get all pages for a crawl session (no pagination for frontend display).
         
         GET /api/crawls/{id}/pages/
         Query params:
-            - page: Page number
-            - page_size: Items per page (max 100)
             - status_code: Filter by status code
             - min_words: Minimum word count
             - max_words: Maximum word count
@@ -184,15 +182,11 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         # Order by crawl depth, then by crawled_at
         pages = pages.order_by('crawl_depth', '-crawled_at')
         
-        # Paginate
-        paginator = self.pagination_class()
-        paginated_pages = paginator.paginate_queryset(pages, request)
+        # Serialize ALL pages (no pagination)
+        serializer = PageSerializer(pages, many=True)
         
-        # Serialize
-        serializer = PageSerializer(paginated_pages, many=True)
-        
-        return paginator.get_paginated_response(serializer.data)
-    
+        return Response(serializer.data)
+
     @action(detail=False, methods=['get'])
     def domain_history(self, request):
         """

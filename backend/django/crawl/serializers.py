@@ -152,8 +152,8 @@ class CrawlSessionCreateSerializer(serializers.ModelSerializer):
         """Validate max_pages is within limits"""
         if value < 1:
             raise serializers.ValidationError("max_pages must be at least 1")
-        if value > 50:
-            raise serializers.ValidationError("max_pages cannot exceed 50")
+        if value > 200:
+            raise serializers.ValidationError("max_pages cannot exceed 200")
         return value
     
     def validate_max_depth(self, value):

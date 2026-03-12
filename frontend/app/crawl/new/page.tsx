@@ -35,7 +35,7 @@ function NewCrawlForm() {
 
   const [formData, setFormData] = useState({
     domain: prefillDomain,
-    max_pages: 20,
+    max_pages: 50,
     max_depth: 2,
   });
 
@@ -83,8 +83,8 @@ function NewCrawlForm() {
     }
 
     // Max pages validation
-    if (formData.max_pages < 1 || formData.max_pages > 50) {
-      return 'Max pages must be between 1 and 50';
+    if (formData.max_pages < 1 || formData.max_pages > 200) {
+      return 'Max pages must be between 1 and 200';
     }
 
     // Max depth validation
@@ -238,7 +238,7 @@ function NewCrawlForm() {
               </label>
               {showTooltip === 'max_pages' && (
                 <div className="mb-2 text-xs text-gray bg-gray-light p-2 rounded">
-                  Maximum number of pages to crawl (1-50). Higher numbers take longer but provide more comprehensive analysis.
+                  Maximum number of pages to crawl (1-200). Higher numbers take longer but provide more comprehensive analysis.
                 </div>
               )}
               <input
@@ -248,12 +248,12 @@ function NewCrawlForm() {
                 value={formData.max_pages}
                 onChange={handleChange}
                 min={1}
-                max={50}
+                max={200}
                 className="input"
                 disabled={isSubmitting}
               />
               <p className="mt-1 text-xs text-gray">
-                Current: {formData.max_pages} pages (Range: 1-50, Default: 20)
+                Current: {formData.max_pages} pages (Range: 1-200, Default: 50)
               </p>
             </div>
 
