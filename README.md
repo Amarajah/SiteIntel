@@ -11,7 +11,9 @@ SiteIntel is an AI-powered web crawling toolkit that analyzes website content at
 
 ### Setup
 
-- Update the .env with your credentials
+- git clone https://github.com/yourusername/siteintel.git
+- cd SiteIntel
+- Create and update the .env (following the .env.example file setup) with your credentials
 
 ### Run
 
@@ -19,6 +21,11 @@ SiteIntel is an AI-powered web crawling toolkit that analyzes website content at
 # Builds and starts all services
 ./compose.sh up --build
 
+```
+
+```bash
+# Create a superuser to access django admin on the backend
+./compose.sh exec django python manage.py createsuperuser
 ```
 
 ## Services
@@ -31,6 +38,28 @@ SiteIntel is an AI-powered web crawling toolkit that analyzes website content at
 | **fastapi** | 8001 | 3003 | FastAPI AI analysis service |
 | **celery** | - | - | Celery worker for background tasks |
 | **frontend** | 3000 | 3004 | Next.js UI with TailwindCSS |
+
+### **Tech Stack**
+
+**Backend:**
+- Django + Django REST Framework
+- PostgreSQL 15
+- Celery + Redis (background tasks)
+- Channels (WebSockets)
+- ReportLab (PDF generation)
+- BeautifulSoup + Requests (web crawling)
+
+**Frontend:**
+- Next.js (App Router)
+- TypeScript
+- TailwindCSS
+- TanStack Table
+- WebSocket client
+
+**AI/ML:**
+- OpenAI API (content analysis and opportunity detection)
+- Readability analysis
+- Content classification
 
 
 ### Local Setup (Optional - for IDE support)
@@ -69,7 +98,7 @@ User → Next.js Frontend
          ↓              (stores crawl data)
     Celery Task
          ↓
-    Scrapy Spider → Trafilatura
+    Python Requests/Beautiful Soup → Trafilatura
          ↓                    (content extraction & NLP)
     Save to Database
          ↓
@@ -87,6 +116,35 @@ User → Next.js Frontend
 - **Shared Database**: Both backends access same PostgreSQL instance
 - **Background Processing**: Celery handles long-running crawls
 - **Real-time Updates**: WebSockets provide live progress feedback
-- **Content Pipeline**: Scrapy/Playwright → Trafilatura → OpenAI
+- **Content Pipeline**: Requests/Beautiful Soup → Trafilatura → OpenAI
 
+
+### **Crawl Workflow**
+```
+1. User submits domain
+   ↓
+2. Django creates CrawlSession in DB
+   ↓
+3. Celery task #1: Crawl website
+   - Scrapes pages (breadth-first)
+   - Extracts content (title, meta, text, images, links)
+   - Saves Page records to DB
+   - Sends WebSocket updates
+   ↓
+4. Celery task #2: Classify pages
+   - Calls Claude API for each page
+   - Assigns quality scores (0-100)
+   - Identifies SEO issues
+   - Updates Page records
+   ↓
+5. Celery task #3: Detect opportunities
+   - Aggregates page-level issues
+   - Generates executive summary (Claude)
+   - Saves opportunities to CrawlSession
+   ↓
+6. Results ready
+   - View in dashboard
+   - Export CSV/PDF report
+   - Share via public link
+```
 ---
