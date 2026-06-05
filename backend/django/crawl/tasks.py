@@ -7,6 +7,7 @@ from django.utils import timezone
 from datetime import timedelta
 import logging
 import httpx
+from django.conf import settings
 
 from .models import CrawlSession, DomainCrawlLock
 from .crawler import CrawlerRunner
@@ -14,7 +15,7 @@ from .duplicate_detector import detect_duplicates
 
 logger = logging.getLogger(__name__)
 
-FASTAPI_URL = "http://fastapi:8001"
+FASTAPI_URL = settings.FASTAPI_URL
 
 def check_fastapi_health() -> bool:
     try:

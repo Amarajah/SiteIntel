@@ -92,7 +92,8 @@ class CrawlSession(models.Model):
     # Field to store unique token for public sharing of crawl results
     share_token = models.CharField(
         max_length=32, 
-        # unique=True, 
+        unique=True,
+        null=True, 
         blank=True,
         help_text="Unique token for public sharing",
         db_index=True 

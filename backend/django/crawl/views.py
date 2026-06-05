@@ -173,19 +173,34 @@ class CrawlSessionViewSet(viewsets.ModelViewSet):
         
         min_words = request.query_params.get('min_words')
         if min_words:
-            pages = pages.filter(word_count__gte=int(min_words))
-        
+            try:
+                pages = pages.filter(word_count__gte=int(min_words))
+            except ValueError:
+                return Response(
+                    {'error': 'min_words must be an integer'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
         max_words = request.query_params.get('max_words')
         if max_words:
-            pages = pages.filter(word_count__lte=int(max_words))
+            try:
+                        pages = pages.filter(word_count__lte=int(max_words))
+            except ValueError:
+                return Response(
+                    {'error': 'max_words must be an integer'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
         
         # Order by crawl depth, then by crawled_at
         pages = pages.order_by('crawl_depth', '-crawled_at')
         
-        # Serialize ALL pages (no pagination)
-        serializer = PageSerializer(pages, many=True)
-        
-        return Response(serializer.data)
+        # Added pagination for better performance with large crawls, but keep page size large for frontend display
+        paginator = StandardResultsSetPagination()
+        paginated_pages = paginator.paginate_queryset(pages, request)
+
+        serializer = PageSerializer(paginated_pages, many=True)
+        return paginator.get_paginated_response(serializer.data)
+
 
     @action(detail=False, methods=['get'])
     def domain_history(self, request):

@@ -204,6 +204,9 @@ CRAWL_RATE_LIMIT_PER_HOUR = 10
 DOMAIN_RECRAWL_COOLDOWN_MINUTES = 30
 CRAWL_DATA_RETENTION_DAYS = 60
 
+# URL for FastAPI service (used in crawl tasks)
+FASTAPI_URL = os.getenv('FASTAPI_URL', 'http://fastapi:8001')
+
 # Channels Configuration
 ASGI_APPLICATION = 'config.routing.application'
 

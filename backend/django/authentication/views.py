@@ -19,6 +19,10 @@ from crawl.rate_limit import (
     format_time_remaining,
 )
 
+from django.conf import settings
+
+IS_SECURE = not settings.DEBUG   # True in prod (HTTPS), False locally
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_view(request):
@@ -105,7 +109,7 @@ def register_view(request):
         key='access_token',
         value=str(refresh.access_token),
         httponly=True,
-        secure=False,  # Set to True in production with HTTPS!
+        secure=IS_SECURE,  # Set to True in production with HTTPS!
         samesite='Lax',
         max_age=3600  # 1 hour
     )
@@ -114,7 +118,7 @@ def register_view(request):
         key='refresh_token',
         value=str(refresh),
         httponly=True,
-        secure=False,  # Set to True in production with HTTPS!
+        secure=IS_SECURE,  # Set to True in production with HTTPS!
         samesite='Lax',
         max_age=604800  # 7 days
     )
@@ -197,7 +201,7 @@ def login_view(request):
         key='access_token',
         value=str(refresh.access_token),
         httponly=True,
-        secure=False,  # Set to True in production with HTTPS!
+        secure=IS_SECURE,  # Set to True in production with HTTPS!
         samesite='Lax',
         max_age=3600  # 1 hour
     )
@@ -206,7 +210,7 @@ def login_view(request):
         key='refresh_token',
         value=str(refresh),
         httponly=True,
-        secure=False,  # Set to True in production with HTTPS!
+        secure=IS_SECURE,  # Set to True in production with HTTPS!
         samesite='Lax',
         max_age=604800  # 7 days
     )
@@ -301,7 +305,7 @@ def refresh_token_view(request):
             key='access_token',
             value=access_token,
             httponly=True,
-            secure=False,  # Set to True in production with HTTPS!
+            secure=IS_SECURE,  # Set to True in production with HTTPS!
             samesite='Lax',
             max_age=3600  # 1 hour
         )
