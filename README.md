@@ -132,14 +132,14 @@ User → Next.js Frontend
    - Sends WebSocket updates
    ↓
 4. Celery task #2: Classify pages
-   - Calls Claude API for each page
+   - Calls OpenAI API for each page
    - Assigns quality scores (0-100)
    - Identifies SEO issues
    - Updates Page records
    ↓
 5. Celery task #3: Detect opportunities
    - Aggregates page-level issues
-   - Generates executive summary (Claude)
+   - Generates executive summary (OpenAI)
    - Saves opportunities to CrawlSession
    ↓
 6. Results ready
